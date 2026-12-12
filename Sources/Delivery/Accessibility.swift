@@ -161,3 +161,85 @@ struct Element: Equatable {
         guard result == .success else { throw DeliveryFailure.uncertain }
     }
 }
+
+extension Element {
+    /// Request a bounded UTF-16 range. Never fall back to reading the field's value.
+    func substring(_ range: NSRange) -> String? {
+        guard range.location >= 0, (1...32768).contains(range.length) else { return nil }
+        var r = CFRange(location: range.location, length: range.length)
+        guard let argument = AXValueCreate(.cfRange, &r) else { return nil }
+        var result: CFTypeRef?
+        guard AXUIElementCopyParameterizedAttributeValue(ref, kAXStringForRangeParameterizedAttribute as CFString,
+                                                          argument, &result) == .success,
+              let text = result as? String, text.utf16.count == range.length else { return nil }
+        return text
+    }
+}
+
+extension Destination {
+    /// Spacing looks at one code unit on either side only on explicit opt-in.
+    func dictate(_ text: String, spacing: Bool) throws -> InsertionReceipt {
+        guard range.length == 0, !text.isEmpty, current() == stamp else { throw DeliveryFailure.changed }
+        let edges = spacing ? TextEdges(
+            left: field.substring(NSRange(location: range.location-1, length: 1)),
+            right: field.substring(NSRange(location: range.location, length: 1))
+        ) : TextEdges(left: nil, right: nil)
+        let rendered = edges.wrap(text)
+        try insert(rendered)
+        return InsertionReceipt(original: stamp, inserted: rendered, edges: edges)
+    }
+}
+
+/// Expiring capability for one user-requested retake in the same text field.
+/// Store only the exact insertion and spacing decisions, never nearby text.
+@MainActor final class InsertionReceipt {
+    private let original: FieldIdentity<Element>
+    private let inserted: String
+    private let edges: TextEdges
+    private let deadline = ContinuousClock.now.advanced(by: .seconds(120))
+    private var consumed = false
+    fileprivate init(original: FieldIdentity<Element>, inserted: String, edges: TextEdges) {
+        self.original = original
+        self.inserted = inserted
+        self.edges = edges
+    }
+    private var written: NSRange { NSRange(location: original.selection.location, length: inserted.utf16.count) }
+    private func sameTarget(_ range: NSRange) -> Destination? {
+        guard let destination = try? Destination.capture(expectedPID: original.pid),
+              destination.matches(original, at: range) else { return nil }
+        return destination
+    }
+    func validate() throws {
+        guard !consumed, ContinuousClock.now < deadline, written.length <= 32768,
+              sameTarget(NSRange(location: NSMaxRange(written), length: 0)) != nil,
+              let current = original.field.substring(written), current.utf16.elementsEqual(inserted.utf16)
+        else { throw DeliveryFailure.changed }
+    }
+    func replace(with text: String) throws -> InsertionReceipt {
+        guard !text.isEmpty else { throw DeliveryFailure.selection }
+        try validate()
+        consumed = true
+        let caret = NSRange(location: NSMaxRange(written), length: 0)
+        var r = CFRange(location: written.location, length: written.length)
+        guard let current = sameTarget(caret), let value = AXValueCreate(.cfRange, &r) else { throw DeliveryFailure.changed }
+        try current.select(value)
+        guard let selected = sameTarget(written), try selected.selected().utf16.elementsEqual(inserted.utf16) else {
+            throw DeliveryFailure.changed
+        }
+        let rendered = edges.wrap(text)
+        try selected.insert(rendered, replacing: inserted)
+        return InsertionReceipt(original: original, inserted: rendered, edges: edges)
+    }
+}
+
+extension Destination {
+    fileprivate func matches(_ original: FieldIdentity<Element>, at range: NSRange) -> Bool {
+        var check = original
+        check.selection = range
+        return stamp == check
+    }
+    fileprivate func select(_ value: AXValue) throws {
+        guard field.canSet(kAXSelectedTextRangeAttribute) else { throw DeliveryFailure.unsupported }
+        try dispatch(kAXSelectedTextRangeAttribute, value)
+    }
+}

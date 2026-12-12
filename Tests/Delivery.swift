@@ -2,6 +2,10 @@ import Foundation
 @main struct DeliveryChecks {
     @MainActor static func main() {
         let start = FieldIdentity(pid: 1, window: "Window", field: "Body", selection: NSRange(location: 7, length: 0))
+        precondition(TextEdges(left: "e", right: "w").wrap("two") == " two ")
+        precondition(TextEdges(left: "e", right: ".").wrap(", please") == ", please")
+        precondition(TextEdges(left: nil, right: "文").wrap("中文") == "中文")
+        precondition(TextEdges(left: "(", right: ")").wrap("a.b") == "a.b")
         let id = UUID()
         var recovery = Recovery(id: id, bundle: "original.app")
         precondition(!recovery.take(id: id, bundle: "other.app", selectionLength: 0))
