@@ -60,3 +60,9 @@ Scripts/swiftc -O -whole-module-optimization -parse-as-library Sources/Voice/*.s
 ## Handoff
 
 The next high-value check is a consented live run from key-down to verified text in a real target. Preserve a separate record of permission state, hardware, OS build, language, target version and failure reason. Capture timings and counts only. Keep the branch in draft while release gates are open.
+
+## Integrated packaging checkpoint
+
+The third native render included the recovery shortcut and captured Settings in light appearance. The optimised build completed. The extracted development ZIP passed SHA-256 and ad hoc signature checks. An AX smoke test launched its actual executable, found Start dictation on Home, navigated to Dictionary and found Add word. This check requires an English UI, installed en-GB model, the app closed and Accessibility for the test runner. It does not request microphone permission. Reproduce with `Scripts/build` followed by `Scripts/test-package` on a test account.
+
+The offline release preflight rebuilt commit `85458c7` from a clean Git archive and passed its app, CLI, version, architecture, source inventory and manifest checks. `Scripts/dev-image` builds an ad hoc local disk image from a clean archive with corresponding source. The development image is unsuitable for public release. No Gatekeeper bypass or production signing is part of this process.

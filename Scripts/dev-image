@@ -1,0 +1,22 @@
+#!/bin/bash
+# Local testing only. Does not submit, publish or overwrite a previous image.
+set -eu
+cd "$(dirname "$0")/.."
+[[ -z $(git status --porcelain) ]] || { echo "Commit changes before capturing source." >&2; exit 2; }
+mkdir -p dist
+temp=$(mktemp -d "$PWD/dist/local.XXXXXX")
+trap 'rm -rf "$temp"' EXIT
+version=$(git rev-parse --short HEAD)
+image="$PWD/dist/Just-Say-It-2-dev-$version.dmg"
+mkdir "$temp/volume" "$temp/src"
+git archive --format=tar.gz HEAD > "$temp/volume/Source-$version.tar.gz"
+tar -xzf "$temp/volume/Source-$version.tar.gz" -C "$temp/src"
+(cd "$temp/src" && Scripts/build)
+app="Just Say It 2.app"
+ditto "$temp/src/dist/$app" "$temp/volume/$app"
+cp "$temp/src"/{LICENSE,README.md,dist/sbom.spdx.json} "$temp/volume/"
+ln -s /Applications "$temp/volume/Applications"
+codesign --verify --strict --deep "$temp/volume/$app"
+hdiutil create -format UDZO -volname "Just Say It 2 Development" -srcfolder "$temp/volume" "$image"
+hdiutil verify "$image"
+(cd dist && shasum -a 256 "$(basename "$image")" > "$(basename "$image").sha256")

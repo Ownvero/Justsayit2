@@ -1,0 +1,12 @@
+#!/bin/bash
+# Test only a bundle built locally from this checkout.
+set -eu
+cd "$(dirname "$0")/.."
+(cd dist && shasum -a 256 -c SHA256SUMS)
+testroot=$(mktemp -d "$PWD/.build/verify.XXXXXX")
+trap 'rm -rf "$testroot"' EXIT
+ditto -x -k dist/Just-Say-It-2-dev.zip "$testroot"
+app="$testroot/Just Say It 2.app"
+codesign --verify --deep --strict "$app"
+Scripts/swiftc -parse-as-library Sources/Delivery/*.swift Tests/PackagedApp.swift -o "$testroot/launch"
+"$testroot/launch" "$app/Contents/MacOS/JustSayIt2"
