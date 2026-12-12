@@ -14,6 +14,7 @@ import Foundation
             if let data = try store.read(Self.key) {
                 let loaded = try JSONDecoder().decode(WritingRules.self, from: data)
                 guard loaded.version == 2 else { throw WritingError.format }
+                _ = loaded.recognitionHints
                 rules = loaded
             }
         } catch {
@@ -23,12 +24,7 @@ import Foundation
     }
 
     var modeName: String { rules.literal ? WritingMode.verbatim.name : rules.mode.name }
-    var hints: [String] {
-        var observed = Set<String>()
-        return Array(rules.entries.sorted { ($0.weight ?? 1) > ($1.weight ?? 1) }
-            .map(\.preferred).filter { $0.count <= 100 && !$0.contains(where: \.isNewline)
-                && observed.insert($0.lowercased()).inserted }.prefix(100))
-    }
+    var hints: [String] { rules.recognitionHints }
 
     func format(_ raw: String, bundle: String?) -> String {
         let locale = UserDefaults.standard.string(forKey: "voice.locale") ?? "en-GB"
@@ -46,6 +42,7 @@ import Foundation
             throw WritingError.tooLarge
         }
         try store.write(Self.key, data)
+        _ = next.recognitionHints
         rules = next
     }
 

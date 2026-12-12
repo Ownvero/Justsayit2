@@ -2,7 +2,7 @@
 
 ## Daily use
 
-Choose a default in Modes and try a typed phrase. App overrides match the captured bundle identifier. The built-in list includes Mail, Outlook, Slack, Teams, Word, Notion, ChatGPT, Claude, Xcode and VS Code. The app picker also accepts installed web apps with their own bundle identifier. Browser tabs, including Gmail, share the browser’s mode. The writing engine reads no surrounding text, page URL, title or screen content.
+Choose a default in Modes and try a typed phrase. App overrides match the captured bundle identifier. The built-in list includes Mail, Outlook, Slack, Teams, Word, Notion, ChatGPT, Claude, Xcode and VS Code. The app picker also accepts installed web apps with their own bundle identifier. Browser tabs, including Gmail, share the browser’s mode. The writing engine reads no surrounding text, page URL, title or screen content. The delivery layer has a separate opt-in spacing control. It requests at most one UTF-16 code unit on each side of an empty selection, retains only spacing decisions and skips Verbatim, developer mode and recognised commands. Only an explicit Retake checks the exact range of the preceding insertion.
 
 - Intelligent trims selected hesitations and repeated pronouns or articles. It recognises English punctuation, “new line”, “new paragraph”, “bullet point” and “start heading”. Start a line with “numbered list” and separate entries with “next item”. A new line ends the list. The formatter handles a narrow range of same-category restarts such as “Friday scratch that Thursday”, “Friday, sorry, Thursday”, “Sam, I mean Alex” or “£15, sorry, £50”. It leaves a change of currency or an isolated apology for review. These English rules depend on the recogniser’s punctuation and casing. They can misinterpret quoted instructions, names and deliberate repetition. Use Verbatim for literal discussions of these phrases.
 - Messaging leaves casing and final stops as spoken. Casual keeps hesitations. Professional adds sentence casing and a final stop. Email also separates a greeting or sign-off. Developer interprets spoken path punctuation and the prefixes “camel case” and “snake case”.
@@ -69,11 +69,11 @@ The separate timing pass used a fixed 26-word input with 0, 100 or 5,000 synthet
 
 | Entries | 8ee231e median / p95 | Revised median / p95 |
 |---|---:|---:|
-| 0 | 0.084 / 0.111 | 0.341 / 0.376 |
-| 100 | 0.321 / 0.412 | 0.383 / 0.413 |
-| 5,000 | 12.528 / 15.900 | 1.662 / 2.392 |
+| 0 | 0.104 / 0.136 | 0.381 / 0.444 |
+| 100 | 0.380 / 0.453 | 0.359 / 0.369 |
+| 5,000 | 10.947 / 15.422 | 0.307 / 0.339 |
 
-The added checks cost time on small dictionaries. Grouping aliases by key and distinct length reduced the cost of the shared-prefix workload. This is one warm, synthetic run. Hardware load, alias distribution and longer text can change the timings.
+The additional checks cost 0.277 ms at the median with an empty dictionary. At 5,000 entries the measured median fell by a factor of about 36. The desktop app builds the lookup table and recognition hints when loading or changing a dictionary. Copies reuse the same index until mutated. These figures exclude loading, saving and initial index construction. The synthetic distribution stresses a shared prefix and is particularly favourable to indexed lookup. This is one warm, synthetic run. Hardware load, alias distribution and longer text can change the timings.
 
 Run from the repository root. The report flag allows the reference run to finish despite expected mismatches. Omitting it makes any mismatch fail the command.
 

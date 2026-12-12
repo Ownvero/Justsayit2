@@ -33,6 +33,17 @@ import Foundation
                          .init(heard: "studio", preferred: "office"), .init(heard: "i os", preferred: "iOS")]
         precondition(rules.format("work area networking work", bundle: nil) == "zone networking studio")
         precondition(rules.format("i os", bundle: nil) == "iOS")
+        var changed = rules
+        changed.entries[1].preferred = "changed"
+        precondition(changed.format("work area", bundle: nil) == "changed")
+        precondition(rules.format("work area", bundle: nil) == "zone")
+        changed.entries.removeAll()
+        precondition(changed.format("work area", bundle: nil) == "Work area")
+        let savedRules = try JSONEncoder().encode(rules)
+        let restored = try JSONDecoder().decode(WritingRules.self, from: savedRules)
+        precondition(restored.format("work area", bundle: nil) == "zone")
+        precondition(restored.recognitionHints.contains("iOS"))
+        precondition(!changed.recognitionHints.contains("iOS"))
         rules.snippets = [.init(heard: "signature", preferred: "Kind regards,\nStudio")]
         precondition(rules.format("Insert snippet signature.", bundle: nil) == "Kind regards,\nStudio")
         precondition(rules.format("signature", bundle: nil) == "Signature")

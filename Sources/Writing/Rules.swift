@@ -33,14 +33,49 @@ private extension String {
     }
 }
 
+/// Derived data belongs to a single dictionary version. A copied snapshot keeps
+/// its own index when the user edits personal terms in a different window.
+private final class VocabularyCache: @unchecked Sendable {
+    struct Index {
+        let aliases: [String: [WritingEntry]]
+        let lengths: [String: [Int]]
+        let hints: [String]
+
+        init(_ entries: [WritingEntry]) {
+            aliases = Dictionary(grouping: entries) { $0.heard.lowercased() }
+            lengths = Dictionary(grouping: entries) { $0.heard.first?.lowercased() ?? "" }
+                .mapValues { Set($0.map { $0.heard.count }).sorted(by: >) }
+            var seen = Set<String>()
+            hints = Array(entries.sorted { ($0.weight ?? 1) > ($1.weight ?? 1) }
+                .map(\.preferred).filter { $0.count <= 100 && !$0.contains(where: \.isNewline)
+                    && seen.insert($0.lowercased()).inserted }.prefix(100))
+        }
+    }
+    private let lock = NSLock()
+    private var cached: Index?
+    func get(_ entries: [WritingEntry]) -> Index {
+        lock.withLock {
+            if let cached { return cached }
+            let built = Index(entries)
+            cached = built
+            return built
+        }
+    }
+}
+
 struct WritingRules: Codable {
+    private enum CodingKeys: String, CodingKey {
+        case version, mode, routes, templates, literal, similarity, entries, snippets
+    }
+    private var vocabulary = VocabularyCache()
+    var recognitionHints: [String] { vocabulary.get(entries).hints }
     var version = 2
     var mode = WritingMode.intelligent
     var routes = [String: WritingMode]()
     var templates = [WritingMode: String]()
     var literal = false
     var similarity = 0.7
-    var entries = [WritingEntry]()
+    var entries = [WritingEntry]() { didSet { vocabulary = VocabularyCache() } }
     var snippets = [WritingEntry]()
 
     func format(_ raw: String, bundle: String?, english: Bool = true) -> String {
@@ -225,10 +260,8 @@ extension WritingRules {
         var next: UInt32 = 0xF0000
         var substitutions = [Unicode.Scalar: String]()
         var literalTokens = Set<Unicode.Scalar>()
-        // Group once per distinct phrase length instead of trying every rule with the same initial.
-        let aliases = Dictionary(grouping: entries) { $0.heard.lowercased() }
-        let lengths = Dictionary(grouping: entries) { $0.heard.first?.lowercased() ?? "" }
-            .mapValues { Set($0.map { $0.heard.count }).sorted(by: >) }
+        let index = vocabulary.get(entries)
+        let aliases = index.aliases, lengths = index.lengths
         func part(_ c: Character) -> Bool { c.isLetter || c.isNumber || c == "_" || c == "’" || c == "'" }
         func matchingAlias(at cursor: String.Index) -> (String.Index, String)? {
             guard !entries.isEmpty, cursor == text.startIndex || !part(text[text.index(before: cursor)]),
