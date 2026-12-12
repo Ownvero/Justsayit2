@@ -66,3 +66,9 @@ The next high-value check is a consented live run from key-down to verified text
 The third native render included the recovery shortcut and captured Settings in light appearance. The optimised build completed. The extracted development ZIP passed SHA-256 and ad hoc signature checks. An AX smoke test launched its actual executable, found Start dictation on Home, navigated to Dictionary and found Add word. This check requires an English UI, installed en-GB model, the app closed and Accessibility for the test runner. It does not request microphone permission. Reproduce with `Scripts/build` followed by `Scripts/test-package` on a test account.
 
 The offline release preflight rebuilt commit `85458c7` from a clean Git archive and passed its app, CLI, version, architecture, source inventory and manifest checks. `Scripts/dev-image` builds an ad hoc local disk image from a clean archive with corresponding source. The development image is unsuitable for public release. No Gatekeeper bypass or production signing is part of this process.
+
+## Local development image
+
+`Scripts/dev-image` created a local arm64 disk image from `d3a98edbc967d50e717d4ee780402166de5d3927`. It contains the app, CLI, Applications link, GPL text, README, SPDX inventory and matching source archive. The image passed internal volume verification and SHA-256 rechecking after copying. We mounted it read-only, verified the app and nested helper signature structure, compared the archived session source, invoked CLI help and exercised Home → Dictionary in the mounted app. No public binary was uploaded.
+
+The tested file was `Just-Say-It-2-dev-d3a98ed.dmg`, SHA-256 `618cc4785546767a84972297ef75bf00a67393a45352dc15e728f6a7f3eb5d01`. This identifies the local artifact. Rebuilding can produce different volume metadata and checksums.

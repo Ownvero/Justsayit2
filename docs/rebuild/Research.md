@@ -51,4 +51,3 @@ These are publicly described behaviours. No access to proprietary implementation
 | [Dragon](https://www.nuance.com/products/help/dragon161/dragon-for-pc/enx/dlg-cp/Content/Correction/correcting_misrecognized_commands.htm) | A modifier disambiguates commands from dictated text. | Use an explicit command mode with exact intent parsing. Never infer actions from ordinary prose. |
 | [MacWhisper](https://www.macwhisper.com/) | Batch import, speaker labels and subtitle export. | Use editable time segments shared by playback and exports. |
 | [Granola](https://www.granola.ai/blog/query-meeting-notes-across-folders) | Citations point to the transcript segment supporting an answer. | Retain exact evidence and timestamps for decisions and actions. |
-
