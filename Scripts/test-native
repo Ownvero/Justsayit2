@@ -1,0 +1,16 @@
+#!/bin/bash
+set -e
+cd "$(dirname "$0")/.."
+app=".build/Editor.app/Contents"
+mkdir -p "$app/MacOS"
+cat > "$app/Info.plist" <<'PLIST'
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>org.justsayit.tests.editor</string>
+<key>CFBundleExecutable</key><string>Editor</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+</dict></plist>
+PLIST
+Scripts/swiftc -parse-as-library Tests/Editor.swift -o "$app/MacOS/Editor"
+codesign -s - -f .build/Editor.app
+Scripts/swiftc -parse-as-library Sources/Delivery/*.swift Tests/NativeDelivery.swift -o .build/native
+.build/native "$PWD/$app/MacOS/Editor"
