@@ -1,0 +1,15 @@
+#!/bin/bash
+set -e
+root=$(cd "$(dirname "$0")/.." && pwd)
+args=()
+# Mixed CLT upgrades can leave two declarations of SwiftBridging.
+inc="$(xcode-select -p)/usr/include/swift"
+if [[ -f "$inc/bridging.modulemap" && -f "$inc/module.modulemap" ]] && grep -q "module SwiftBridging" "$inc/module.modulemap"; then
+  mkdir -p "$root/.build"
+  overlay="$root/.build/overlay-$$.json"
+  trap 'rm -f "$overlay"' EXIT
+  touch "$root/.build/empty.modulemap"
+  printf '{"version":0,"roots":[{"type":"file","name":"%s/bridging.modulemap","external-contents":"%s/.build/empty.modulemap"}]}\n' "$inc" "$root" > "$overlay"
+  args=(-vfsoverlay "$overlay" -Xcc -ivfsoverlay -Xcc "$overlay")
+fi
+xcrun swiftc -target "$(uname -m)-apple-macosx26.0" -swift-version 5 "${args[@]}" "$@"
