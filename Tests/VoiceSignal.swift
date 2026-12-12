@@ -2,7 +2,7 @@ import Foundation
 import AVFoundation
 
 @main struct VoiceSignal {
-    static func main() throws {
+    static func main() async throws {
         var detector = VoiceActivity()
         let quiet = Float(0.001)
         for _ in 0..<30 {
@@ -37,6 +37,41 @@ import AVFoundation
         let remainder = try converter.finish()
         let frames = normalized.frameLength + additional.frameLength + remainder.frameLength
         precondition(abs(Int(frames) - 3200) <= 1)
-        print("Adaptive endpoint and stereo resampling passed")
+        // Simulate reusing the tap's memory before the speech module is ready.
+        let early = try VoiceStream(from: native) { _, _ in }
+        early.push(input)
+        for channel in 0..<2 {
+            for i in 0..<4800 { input.floatChannelData![channel][i] = 0 }
+        }
+        early.push(input)
+        early.end()
+        let retained = try early.converted(to: speech)
+        var pcm: [Int16] = []
+        for try await packet in retained {
+            let audio = packet.buffer
+            pcm += UnsafeBufferPointer(start: audio.int16ChannelData![0], count: Int(audio.frameLength))
+        }
+        precondition(abs(pcm.count - 3_200) <= 1)
+        precondition(pcm.prefix(1_500).contains { abs(Int($0)) > 2_000 })
+        precondition(pcm.suffix(1_500).allSatisfy { $0 == 0 })
+        print("Endpoint, stereo resampling and pre-release PCM ownership passed")
+
+        let empty = try VoiceStream(from: native) { _, _ in }
+        empty.end()
+        let emptySource = try empty.converted(to: speech)
+        for try await _ in emptySource { preconditionFailure("An empty press emitted audio") }
+
+        let switched = try VoiceStream(from: native) { _, _ in }
+        switched.push(normalized)
+        do { try switched.check(); preconditionFailure("Route change was ignored") }
+        catch VoiceFailure.interrupted {}
+
+        let large = AVAudioPCMBuffer(pcmFormat: native, frameCapacity: 16_385)!
+        large.frameLength = 1
+        let oversized = try VoiceStream(from: native) { _, _ in }
+        oversized.push(large)
+        do { try oversized.check(); preconditionFailure("Oversized packet was accepted") }
+        catch VoiceFailure.overload {}
+        print("Empty input, route format change and maximum packet checks passed")
     }
 }

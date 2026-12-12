@@ -4,13 +4,44 @@
 
 On macOS 26 or later use the installed [Apple SpeechTranscriber](https://developer.apple.com/documentation/speech/speechtranscriber) through [SpeechAnalyzer](https://developer.apple.com/videos/play/wwdc2025/277/). It produced local, time-indexed results on this Mac without a credential, user recording or bundled model. A separate [Whisper tiny.en trial](Whisper.md) measured CPU and Metal performance on the same fixtures. Asset installation is an explicit action in Models via [AssetInventory](https://developer.apple.com/documentation/speech/assetinventory). macOS owns downloads, integrity and retention. The app checks exact installed language tags on every turn, allows cancelling a request and offers another attempt. It cannot report a content checksum or guarantee byte-range resume. Unsupported hardware and missing locales fail closed.
 
-A microphone turn owns one input tap, one converter, a queue of at most 64 buffers and an analyser with while-in-use retention. The signal meter uses Accelerate RMS. An adaptive floor controls the hands-free endpoint without trimming low-level speech. Overload aborts the turn. Cancellation invalidates stale results and clears the preview. A route change or sleep interrupts recording and retains the latest preview for recovery. The next turn reacquires the system input. Dictation stops after ten minutes. Startup after permission and finalisation each have a 15-second timeout. Files use the analyser’s direct file reader and retain timed final segments in memory.
+A microphone turn starts one tap as soon as permission and the physical input allow. The installed-language check, model setup and audio format negotiation run after capture starts. Only local recognition is permitted. A quick release closes the producer while the analyser drains any retained frames. A release before permission or device startup cancels the attempt, so granting access late cannot start a new recording.
+
+The raw queue owns at most 64 PCM packets, each limited to 128 KiB of sample capacity. This is at most 8 MiB of queued sample data, excluding object and system overhead. A 1,024-frame tap on 48 kHz input gives about 1.37 seconds of headroom if the consumer is stalled. macOS can choose a different packet size. Captured audio stays in memory. One reader converts packets to the format requested by the installed speech module on demand, then drains the filter. The analyser uses while-in-use retention. The signal meter uses Accelerate RMS. An adaptive floor controls the hands-free endpoint without trimming low-level speech. Overload aborts the turn. Cancellation invalidates stale results and clears the preview. A route change or sleep interrupts recording and retains the latest preview for recovery. The next turn reacquires the system input. Dictation stops after ten minutes. Startup after permission and finalisation each have a 15-second timeout. Files use the analyser’s direct file reader and retain timed final segments in memory.
 
 Profiles adjust one model’s reporting and pause detection. Fast requests faster responses. Balanced shows incremental revisions. Accurate suppresses volatile output and allows a longer pause. Custom changes these controls independently. No profile is proven more accurate. Dictionary hints use the framework's contextual strings, up to 100 entries with at most 100 characters each. The effect on recognition is unmeasured.
 
 The Models pane follows Astryx’s settings-sidebar and Field guidance with in-place edits, a single active language, actionable installation feedback and system-labelled controls. The short labels, separator and single accent reflect the Unslop review criteria.
 
-## Local measurement on 12 December 2026
+## Capture before model preparation
+
+The early-release test gates the real speech module until after the engine receives all 58 synthetic PCM blocks and two stop requests. It reuses the same source buffer throughout. The first and final words survived with one final callback. Tests also covered a late permission response, a cancelled turn’s stale route-change handler, double interruption, release without samples, oversized packets and a consumer that stalled during startup. Overload closed the device before the speech module was ready. The 1,000 immediate cancellation transitions still run separately before any permission request.
+
+During development, constructing a Speech Analyzer input directly from unconverted 48 kHz stereo PCM triggered a native assertion. The queue now stores raw AVAudioPCMBuffer copies, converts to the negotiated format and only then creates AnalyzerInput. The regression check overwrites the tap buffer with silence, releases before connecting the converter and verifies that the original tone followed by silence survives conversion. An earlier overload test also exposed a microphone left running until setup finished. The queue now immediately signals the active turn to release the input, while stale turn identifiers cannot affect a new recording.
+
+### Revised Balanced measurement, 12 December 2026
+
+The input adapter supplied the same preloaded synthetic files as the baseline, without a physical microphone or real-time pacing. The complete engine run goes through VoiceEngine, tap buffering, the real Apple recogniser and the final callback. The direct run exercises recogniser setup, conversion and recognition without the capture controller. Each process ran an initial clip then 42 warm calls, covering 14 repetitions of three short utterances.
+
+| Path | First call ms | Warm median / p95 ms | User / system CPU s | Peak process RSS bytes |
+|---|---:|---:|---:|---:|
+| Full engine with immediate release | 684.99 | 118.08 / 152.54 | 0.56 / 0.19 | 20,873,216 |
+| Direct recognition | 243.10 | 123.57 / 159.53 | 0.54 / 0.15 | 20,840,448 |
+
+Both runs had 0/448 word errors and 126/126 key terms present. For the full engine, median and p95 time from input stop to final callback were 117.95 and 152.39 ms. Start to acceptance of the first preloaded PCM frame was 0.031 and 0.036 ms. That last interval measures only local dispatch and queue overhead. It omits Bluetooth and USB routing, device startup, permission dialogs and the physical microphone. No keystroke or insertion time is included. This is not evidence of a sub-150 ms hardware activation.
+
+An earlier 21-call immediate-release experiment recorded Balanced p95 of 222.71 ms and Accurate p95 of 270.42 ms from stop to final. That spread illustrates run-to-run variation. We retained the original profile defaults, model lifetime and language checks. No change in energy use or finalisation speed has been established.
+
+To reproduce the revised measurements after generating fixtures as below, run the following from the repository root.
+
+```sh
+Scripts/swiftc -whole-module-optimization -O Sources/Voice/*.swift Tests/VoiceBenchmark.swift -o .build/VoiceBenchmark
+/usr/bin/time -l .build/VoiceBenchmark .build/fixtures Balanced 42 --capture
+/usr/bin/time -l .build/VoiceBenchmark .build/fixtures Balanced 42
+```
+
+## Earlier direct measurement on 12 December 2026
+
+The following results predate the raw PCM queue. Check out revision `8ee231e` in a separate checkout to reproduce the earlier implementation.
 
 Same Apple M2, macOS 27.2.1, installed en-GB model, 16 kHz synthetic inputs and scoring protocol as the [legacy baseline](Baseline.md). The new harness feeds preloaded PCM through the production conversion, stream and analysis path without real-time pacing. It times analyser creation, availability checks, input conversion, recognition and finalisation. The baseline timed its provider after separate 15.26 ms preparation. Each row is a fresh process with OS caches intact. Each warm run has 21 calls. The custom row uses unchanged defaults.
 

@@ -1,5 +1,4 @@
-import AppKit
-import AVFoundation
+import Foundation
 import Combine
 import Speech
 
@@ -17,9 +16,18 @@ enum VoicePhase: Equatable { case idle, starting, listening, finishing }
     private var turn: UUID?
     private var job: Task<Void, Never>?
     private var deadline: Task<Void, Never>?
-    private var input: AVAudioEngine?
+    private let makeInput: @MainActor () -> any VoiceInput
+    private let prepare: @MainActor ([String], VoiceSettings) async throws -> SpeechPass
+    private var input: (any VoiceInput)?
     private var stream: VoiceStream?
-    private var observations = Set<AnyCancellable>()
+
+    init(input: @escaping @MainActor () -> any VoiceInput = { Microphone() },
+         prepare: @escaping @MainActor ([String], VoiceSettings) async throws -> SpeechPass = {
+             try await SpeechPass(vocabulary: $0, settings: $1)
+         }) {
+        self.makeInput = input
+        self.prepare = prepare
+    }
 
     func start(handsFree: Bool = false, vocabulary: [String] = [], settings: VoiceSettings = VoiceSettings()) {
         guard phase == .idle else { return }
@@ -69,47 +77,46 @@ enum VoicePhase: Equatable { case idle, starting, listening, finishing }
     }
 
     private func listen(id: UUID, handsFree: Bool, vocabulary: [String], settings: VoiceSettings) async throws {
-        switch AVCaptureDevice.authorizationStatus(for: .audio) {
-        case .notDetermined:
-            guard await AVCaptureDevice.requestAccess(for: .audio) else { throw VoiceFailure.permission }
-        case .authorized: break
-        default: throw VoiceFailure.permission
-        }
-        try Task.checkCancellation()
-        timeout(id: id, seconds: 15)
-        let pass = try await SpeechPass(vocabulary: vocabulary, settings: settings)
-        let format = try await pass.audioFormat()
+        let mic = makeInput()
+        input = mic
+        let device = try await mic.open()
         try Task.checkCancellation()
         guard turn == id else { return }
-
-        let mic = AVAudioEngine()
-        let device = mic.inputNode.outputFormat(forBus: 0)
-        guard device.channelCount > 0, device.sampleRate > 0 else { throw VoiceFailure.device }
-        let buffers = try VoiceStream(from: device, to: format, endpoint: settings.endpoint) { [weak self] level, stop in
+        let buffers = try VoiceStream(from: device, endpoint: settings.endpoint, onFailure: { [weak self] error in
+            Task { @MainActor [weak self] in
+                guard let self, self.turn == id else { return }
+                self.fail(error)
+            }
+        }) { [weak self] level, stop in
             Task { @MainActor [weak self] in
                 guard let self, self.turn == id, self.phase == .listening else { return }
                 self.level = level
                 if handsFree && stop { self.stop() }
             }
         }
-        input = mic
         stream = buffers
-        mic.inputNode.installTap(onBus: 0, bufferSize: 1024, format: nil) { buffer, _ in
-            buffers.push(buffer)
+        try mic.start(buffers) { [weak self] in
+            guard let self, self.turn == id, self.phase == .listening else { return }
+            self.fail(.interrupted)
         }
-        mic.prepare()
-        do { try mic.start() }
-        catch { throw VoiceFailure.device }
-        trackInterruptions(mic: mic, id: id)
+        // Release closes the producer. Already captured frames remain available
+        // even when model inspection and format negotiation have not completed.
         phase = .listening
-        timeout(id: id, seconds: 600)
+        timeout(id: id, seconds: 15)
+        let pass = try await prepare(vocabulary, settings)
+        try Task.checkCancellation()
+        let format = try await pass.audioFormat()
+        try Task.checkCancellation()
+        guard turn == id else { return }
+        let frames = try buffers.converted(to: format)
+        if phase == .listening { timeout(id: id, seconds: 600, finish: true) }
         let result = try await pass.run(onPartial: { [weak self] text in
             Task { @MainActor [weak self] in
                 guard let self, self.turn == id else { return }
                 self.partial = text
             }
         }) { analyzer in
-            try await analyzer.analyzeSequence(buffers.inputs)
+            try await analyzer.analyzeSequence(frames)
         }
         try buffers.check()
         guard turn == id else { return }
@@ -126,8 +133,6 @@ enum VoicePhase: Equatable { case idle, starting, listening, finishing }
     }
 
     private func disconnect(discard: Bool) {
-        observations.removeAll()
-        input?.inputNode.removeTap(onBus: 0)
         input?.stop()
         input = nil
         stream?.end(discard: discard)
@@ -135,21 +140,12 @@ enum VoicePhase: Equatable { case idle, starting, listening, finishing }
         level = 0
     }
 
-    private func trackInterruptions(mic: AVAudioEngine, id: UUID) {
-        let route = NotificationCenter.default.publisher(for: .AVAudioEngineConfigurationChange, object: mic)
-        let sleep = NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.willSleepNotification)
-        route.merge(with: sleep).receive(on: DispatchQueue.main).sink { [weak self] _ in
-            guard let self, self.turn == id, self.phase == .listening else { return }
-            self.fail(.interrupted)
-        }.store(in: &observations)
-    }
-
-    private func timeout(id: UUID, seconds: Int) {
+    private func timeout(id: UUID, seconds: Int, finish: Bool = false) {
         deadline?.cancel()
         deadline = Task { [weak self] in
             do { try await Task.sleep(for: .seconds(seconds)) } catch { return }
             guard let self, self.turn == id else { return }
-            if self.phase == .listening { self.stop() }
+            if finish && self.phase == .listening { self.stop() }
             else { self.fail(.stalled) }
         }
     }

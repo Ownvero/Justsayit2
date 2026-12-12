@@ -77,51 +77,95 @@ final class VoiceConverter {
     }
 }
 
-/// The tap hands the analyser independent buffers. A stalled consumer aborts
-/// the whole turn, since silently dropping a single word could invert meaning.
+/// One analyser consumes this stream. Conversion happens on demand off the
+/// tap thread, including filter drain when release precedes consumer startup.
+private final class VoiceReader: @unchecked Sendable {
+    private var cursor: VoiceStream.Raw.Iterator
+    private let converter: VoiceConverter
+    private var drained = false
+
+    init(_ raw: VoiceStream.Raw, from source: AVAudioFormat, to destination: AVAudioFormat) throws {
+        cursor = raw.makeAsyncIterator()
+        converter = try VoiceConverter(from: source, to: destination)
+    }
+
+    func next() async throws -> AnalyzerInput? {
+        guard !drained else { return nil }
+        while let packet = try await cursor.next() {
+            try Task.checkCancellation()
+            let output = try converter.convert(packet)
+            if output.frameLength > 0 { return AnalyzerInput(buffer: output) }
+        }
+        drained = true
+        try Task.checkCancellation()
+        let tail = try converter.finish()
+        return tail.frameLength > 0 ? AnalyzerInput(buffer: tail) : nil
+    }
+}
+
+/// The tap can start before a recogniser exists. Buffer at most 64 owned PCM
+/// packets of at most 128 KiB each. Never hide overflow by dropping words.
 final class VoiceStream: @unchecked Sendable {
     typealias Input = AsyncThrowingStream<AnalyzerInput, Error>
-    let inputs: Input
-    private let sink: Input.Continuation
-    private let converter: VoiceConverter
+    typealias Raw = AsyncThrowingStream<AVAudioPCMBuffer, Error>
+    private let raw: Raw
+    private let sink: Raw.Continuation
+    private let destination: AVAudioFormat?
+    private let source: AVAudioFormat
+    var inputs: Input {
+        do {
+            guard let destination else { throw VoiceFailure.unavailable }
+            return try converted(to: destination)
+        } catch { return Input { $0.finish(throwing: error) } }
+    }
+    private let onFailure: @Sendable (VoiceFailure) -> Void
     private let observe: @Sendable (Double, Bool) -> Void
     private let lock = NSLock()
     private var detector: VoiceActivity
     private var ended = false
     private var failure: VoiceFailure?
 
-    init(from source: AVAudioFormat, to destination: AVAudioFormat, endpoint: Double = 1.4,
+    init(from source: AVAudioFormat, to destination: AVAudioFormat? = nil, endpoint: Double = 1.4,
+         onFailure: @escaping @Sendable (VoiceFailure) -> Void = { _ in },
          observe: @escaping @Sendable (Double, Bool) -> Void) throws {
-        converter = try VoiceConverter(from: source, to: destination)
-        (inputs, sink) = Input.makeStream(bufferingPolicy: .bufferingOldest(64))
+        guard source.sampleRate > 0, source.channelCount > 0 else { throw VoiceFailure.device }
+        self.source = source
+        (raw, sink) = Raw.makeStream(bufferingPolicy: .bufferingOldest(64))
+        self.destination = destination
         detector = VoiceActivity(endpoint: endpoint)
+        self.onFailure = onFailure
         self.observe = observe
+    }
+
+    func converted(to destination: AVAudioFormat) throws -> Input {
+        try check()
+        let reader = try VoiceReader(raw, from: source, to: destination)
+        return Input(unfolding: { try await reader.next() })
     }
 
     func push(_ pcm: AVAudioPCMBuffer) {
         lock.withLock {
             guard !ended, pcm.frameLength > 0 else { return }
-            do {
-                try enqueue(converter.convert(pcm))
-                if let samples = pcm.floatChannelData {
-                    var rms: Float = 0
-                    vDSP_rmsqv(samples[0], vDSP_Stride(pcm.stride), &rms, vDSP_Length(pcm.frameLength))
-                    let activity = detector.observe(rms: rms, seconds: Double(pcm.frameLength) / pcm.format.sampleRate)
-                    observe(activity.level, activity.stop)
-                }
-            } catch { fail(error) }
+            guard pcm.format == source else { return fail(.interrupted) }
+            let channels = source.isInterleaved ? 1 : Int(source.channelCount)
+            let stride = Int(source.streamDescription.pointee.mBytesPerFrame)
+            guard Int(pcm.frameCapacity) * channels * stride <= 128 * 1024 else { return fail(.overload) }
+            guard let snapshot = pcm.copy() as? AVAudioPCMBuffer else { return fail(.device) }
+            if case .dropped = sink.yield(snapshot) { return fail(.overload) }
+            if let samples = pcm.floatChannelData {
+                var rms: Float = 0
+                vDSP_rmsqv(samples[0], vDSP_Stride(pcm.stride), &rms, vDSP_Length(pcm.frameLength))
+                let activity = detector.observe(rms: rms, seconds: Double(pcm.frameLength) / pcm.format.sampleRate)
+                observe(activity.level, activity.stop)
+            }
         }
     }
 
-    private func enqueue(_ output: AVAudioPCMBuffer) throws {
-        guard output.frameLength > 0 else { return }
-        if case .dropped = sink.yield(AnalyzerInput(buffer: output)) { throw VoiceFailure.overload }
-    }
-
-    private func fail(_ error: Error) {
+    private func fail(_ error: VoiceFailure) {
         ended = true
-        failure = error as? VoiceFailure ?? .device
+        failure = error
         sink.finish(throwing: error)
+        onFailure(error)
     }
 
     func check() throws {
@@ -131,11 +175,9 @@ final class VoiceStream: @unchecked Sendable {
     func end(discard: Bool = false) {
         lock.withLock {
             guard !ended else { return }
-            do {
-                if !discard { try enqueue(converter.finish()) }
-                ended = true
-                sink.finish()
-            } catch { fail(error) }
+            ended = true
+            if discard { sink.finish(throwing: CancellationError()) }
+            else { sink.finish() }
         }
     }
 }

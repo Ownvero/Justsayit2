@@ -2,13 +2,61 @@ import Foundation
 import Speech
 import AVFoundation
 
+/// Inject synthetic PCM only at the microphone seam. Recognition stays real.
+@MainActor private final class ClipInput: VoiceInput {
+    let file: AVAudioFile
+    var started = false
+    var stopped = false
+    init(_ url: URL) throws { file = try AVAudioFile(forReading: url) }
+
+    func open() async throws -> AVAudioFormat { file.processingFormat }
+    func start(_ stream: VoiceStream, interrupted: @escaping @MainActor () -> Void) throws {
+        started = true
+        let chunk = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: 1024)!
+        while file.framePosition < file.length {
+            try file.read(into: chunk)
+            stream.push(chunk)
+        }
+    }
+    func stop() { stopped = true }
+}
+
 @main struct VoiceCheck {
+    @MainActor static func releasedDuringLoad(_ url: URL) async throws {
+        let source = try ClipInput(url)
+        var passReady = false
+        var gate: CheckedContinuation<Void, Never>?
+        let engine = VoiceEngine(input: { source }, prepare: { vocabulary, settings in
+            await withCheckedContinuation { gate = $0 }
+            passReady = true
+            return try await SpeechPass(vocabulary: vocabulary, settings: settings)
+        })
+        var finals = [String]()
+        var errors = 0
+        engine.onFinal = { finals.append($0) }
+        engine.onError = { _ in errors += 1 }
+        engine.start(settings: VoiceSettings(localeCode: "en-GB"))
+        for _ in 0..<100 where gate == nil { await Task.yield() }
+        precondition(source.started && engine.phase == .listening && !passReady)
+        engine.stop()
+        engine.stop()
+        precondition(source.stopped && engine.phase == .finishing && !passReady)
+        gate?.resume()
+        gate = nil
+        for _ in 0..<300 where engine.phase != .idle { try await Task.sleep(for: .milliseconds(25)) }
+        precondition(passReady && errors == 0 && finals.count == 1)
+        let words = finals[0].lowercased().split(whereSeparator: { !$0.isLetter })
+        precondition(words.first == "please" && words.last == "friday")
+        print("Early release retained first and final words with one callback")
+    }
+
     static func main() async throws {
         guard CommandLine.arguments.count > 1 else {
             print("Voice inference needs a local synthetic fixture")
             return
         }
         let url = URL(fileURLWithPath: CommandLine.arguments[1])
+        try await releasedDuringLoad(url)
         let segments = try await VoiceFile.transcribe(url, vocabulary: ["Bristol"])
         let words = segments.map(\.text).joined().lowercased()
         precondition(words.contains("bristol"))
