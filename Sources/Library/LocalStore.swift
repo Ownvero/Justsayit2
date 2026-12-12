@@ -46,10 +46,19 @@ final class LocalStore: Sendable {
         try db.run("BEGIN IMMEDIATE")
         do {
             let version = try db.rows("PRAGMA user_version") { $0.int(0) }.first ?? -1
-            guard (0...1).contains(version) else { throw StorageFailure.newer }
+            guard (0...2).contains(version) else { throw StorageFailure.newer }
             if version == 0 {
                 try db.run("CREATE TABLE library(name TEXT PRIMARY KEY, value BLOB NOT NULL)")
                 try db.run("PRAGMA user_version=1")
+            }
+            if version < 2 {
+                try db.run("CREATE TABLE history(id TEXT UNIQUE, at REAL, raw TEXT, body TEXT, app TEXT, outcome TEXT)")
+                try db.run("CREATE INDEX history_time ON history(at DESC)")
+                try db.run("CREATE VIRTUAL TABLE words USING fts5(raw, body, app, content='history', content_rowid='rowid')")
+                try db.run("INSERT INTO words(words, rank) VALUES('secure-delete', 1)")
+                try db.run("CREATE TRIGGER add_words AFTER INSERT ON history BEGIN INSERT INTO words(rowid,raw,body,app) VALUES(new.rowid,new.raw,new.body,new.app); END")
+                try db.run("CREATE TRIGGER remove_words AFTER DELETE ON history BEGIN INSERT INTO words(words,rowid,raw,body,app) VALUES('delete',old.rowid,old.raw,old.body,old.app); END")
+                try db.run("PRAGMA user_version=2")
             }
             let value = try work(db)
             try db.run("COMMIT")
