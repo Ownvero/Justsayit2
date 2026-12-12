@@ -30,3 +30,7 @@ The product lets a writer dictate without leaving an editor. Its character is qu
 The first native pass showed an indistinct recording button, repeated hold instructions, a harsh sidebar rule and two dark captures despite requesting different themes. The second pass applied aligned 4-point spacing, a single accent, SF Symbols, clearer first-use copy, system type and consistent sidebar rows. The main action uses an explicit contrasting fill. Shortcut rows cover distinct actions. The icon draws a voice mark at each native size. The screenshot harness sets the app appearance explicitly. Empty dictionary search and meeting buttons were corrected in focused renders. Animation follows input and respects reduced motion.
 
 [Light Home](screens/Home.png) · [Dark Home](screens/Home-dark.png) · [History](screens/History.png) · [Dictionary](screens/Dictionary.png) · [Modes](screens/Modes.png) · [Snippets](screens/Snippets.png) · [Meetings](screens/Meetings.png) · [Models](screens/Models.png) · [Settings](screens/Settings.png)
+
+## Build 2
+
+See [the workflow decisions, trade-offs and repeatable checks](Build2.md). The additional captures show [voice note transcription](screens/VoiceNote.png) and [keyboard search](screens/Search.png).

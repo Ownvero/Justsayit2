@@ -39,6 +39,17 @@ Scripts/swiftc -whole-module-optimization -O Sources/Voice/*.swift Tests/VoiceBe
 /usr/bin/time -l .build/VoiceBenchmark .build/fixtures Balanced 42
 ```
 
+### Capture stability under concurrent work
+
+Build 2 used the identical three synthetic clips for one initial call and 1,000 measured Balanced turns. The timing begins at a synthetic input with preloaded buffers. The actual VoiceEngine captures, converts, stops and drains through on-device recognition. The first full turn took 1,406.37 ms. Measured stop to final was 180.67 ms median and 319.25 ms p95. Full synthetic turns took 180.85 ms median and 319.50 ms p95. All 1,000 finished with 0 errors across 10,668 repeated reference words and 3,000 of 3,000 target terms present.
+
+The run took 202.78 s wall time. The harness used 17.94 s user time, 4.90 s system time and a peak resident set of 20,398,080 bytes. Other builds and tests were running. Framework services are separate processes. This measures stability under load. It cannot estimate microphone wake, the accuracy of new speech, full app memory, power or verified insertion latency. The earlier direct 1,000-call run bypassed the desktop capture lifecycle.
+
+```sh
+Scripts/swiftc -O -whole-module-optimization -parse-as-library Sources/Voice/*.swift Tests/VoiceBenchmark.swift -o .build/capture-long
+/usr/bin/time -l .build/capture-long .build/fixtures Balanced 1000 --capture
+```
+
 ## Earlier direct measurement on 12 December 2026
 
 The following results predate the raw PCM queue. Check out revision `8ee231e` in a separate checkout to reproduce the earlier implementation.

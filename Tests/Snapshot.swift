@@ -27,6 +27,38 @@ enum Snapshot {
                     let file = URL(fileURLWithPath: folder).appendingPathComponent(page.rawValue + (dark ? "-dark" : "") + ".png")
                     try bitmap.representation(using: .png, properties: [:])!.write(to: file)
                 }
+                session.showFinder = true
+                try await Task.sleep(for: .milliseconds(600))
+                guard let sheet = window.attachedSheet?.contentView else { exit(6) }
+                let search = sheet.bitmapImageRepForCachingDisplay(in: sheet.bounds)!
+                sheet.cacheDisplay(in: sheet.bounds, to: search)
+                try search.representation(using: .png, properties: [:])!.write(
+                    to: URL(fileURLWithPath: folder).appendingPathComponent("Search.png"))
+                // Drive only the preview app's own field editor and sheet.
+                guard let searchWindow = window.attachedSheet,
+                      let editor = searchWindow.firstResponder as? NSTextView else { exit(7) }
+                editor.insertText("dictionary", replacementRange: editor.selectedRange())
+                try await Task.sleep(for: .milliseconds(400))
+                guard let enter = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: searchWindow.windowNumber,
+                    context: nil, characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false,
+                    keyCode: 36) else { exit(8) }
+                searchWindow.sendEvent(enter)
+                try await Task.sleep(for: .milliseconds(500))
+                guard session.page == .dictionary, !session.showFinder else { exit(9) }
+                print("Search field focus, typed query and Return navigation passed")
+                session.page = .home
+                if let file = ProcessInfo.processInfo.environment["JSI_SYNTHETIC"] {
+                    session.importNote(URL(fileURLWithPath: file))
+                    for _ in 0..<300 where session.readingFile { try await Task.sleep(for: .milliseconds(100)) }
+                    guard session.latest?.text.lowercased().contains("bristol") == true else { exit(5) }
+                    try await Task.sleep(for: .milliseconds(400))
+                    let root = window.contentView!
+                    let bitmap = root.bitmapImageRepForCachingDisplay(in: root.bounds)!
+                    root.cacheDisplay(in: root.bounds, to: bitmap)
+                    let path = URL(fileURLWithPath: folder).appendingPathComponent("VoiceNote.png")
+                    try bitmap.representation(using: .png, properties: [:])!.write(to: path)
+                }
                 exit(0)
             } catch { exit(4) }
         }

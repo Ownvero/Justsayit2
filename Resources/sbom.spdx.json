@@ -2,8 +2,8 @@
   "spdxVersion": "SPDX-2.3",
   "dataLicense": "CC0-1.0",
   "SPDXID": "SPDXRef-DOCUMENT",
-  "name": "Just Say It 2 macOS 2.0.0 build 1",
-  "documentNamespace": "https://github.com/kierantrestain/Justsayit2/sbom/5484c124-0064-43ed-93ff-e36b1add52eb",
+  "name": "Just Say It 2 macOS 2.0.0 build 2",
+  "documentNamespace": "https://github.com/kierantrestain/Justsayit2/sbom/aa77cc71-f0b3-4104-92ab-95e1c32d09d0",
   "creationInfo": {
     "created": "2026-12-12T00:00:00Z",
     "creators": ["Tool: Codex"]

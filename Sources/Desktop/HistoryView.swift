@@ -81,6 +81,7 @@ struct EditorSheet: View {
     var stored = false
     @Environment(\.dismiss) private var dismiss
     @State private var draft = ""
+    @State private var beforeTyping = ""
     @State private var undo: String?
     @State private var issue = ""
     @State private var submission: String?
@@ -117,10 +118,11 @@ struct EditorSheet: View {
                 }
                 if task != nil { ProgressView().controlSize(.small) }
                 Spacer()
-                Button("Undo edit") { if let undo { draft = undo; self.undo = nil } }.disabled(undo == nil || task != nil)
-                Button("Restore original") { undo = draft; draft = item.raw }.disabled(task != nil)
+                Button("Undo edit") { if let undo { draft = undo; beforeTyping = undo; self.undo = nil } }.disabled(undo == nil || task != nil)
+                Button("Restore original") { undo = draft; draft = item.raw; beforeTyping = item.raw }.disabled(task != nil)
             }
-            DisclosureGroup("Remember a correction") {
+            CorrectionSuggestion(before: beforeTyping, after: draft).disabled(task != nil)
+            DisclosureGroup("Add another correction") {
                 HStack {
                     TextField("What was heard", text: $heard)
                     Image(systemName: "arrow.right")
@@ -142,7 +144,7 @@ struct EditorSheet: View {
                 Button("Keep edit", action: save).keyboardShortcut(.defaultAction).disabled(task != nil || draft.isEmpty)
             }
         }.padding(24).frame(width: 720, height: 484)
-        .onAppear { draft = item.text }
+        .onAppear { draft = item.text; beforeTyping = item.text }
         .onDisappear { task?.cancel() }
         .alert("Send this draft for editing?", isPresented: Binding(get: { submission != nil }, set: { if !$0 { submission = nil } }), presenting: submission) { destination in
             Button("Send draft") { run(nil, destination: destination) }
@@ -166,7 +168,7 @@ struct EditorSheet: View {
                 } else { return }
                 try Task.checkCancellation()
                 guard !result.isEmpty, result != passage else { issue = "Your text is unchanged."; return }
-                undo = passage; draft = result
+                undo = passage; draft = result; beforeTyping = result
                 issue = "Review names, numbers and meaning before keeping this edit."
             } catch { if !Task.isCancelled { issue = error.localizedDescription } }
         }

@@ -16,3 +16,7 @@ Scripts/swiftc -whole-module-optimization -parse-as-library Sources/Delivery/*.s
 .build/native "$PWD/$app/MacOS/Editor" "$@"
 Scripts/swiftc -whole-module-optimization -parse-as-library Sources/Delivery/*.swift Tests/Retake.swift -o .build/retake
 .build/retake "$PWD/$app/MacOS/Editor"
+if [[ -n ${1:-} ]]; then
+    Scripts/swiftc -D SNAPSHOTS -whole-module-optimization -parse-as-library Sources/{Library,Writing,Automation,Intelligence,Delivery,Voice}/*.swift Sources/Desktop/{Session,Shortcuts,Capsule,VoiceNote}.swift Tests/SessionCheck.swift -o .build/session-check
+    .build/session-check "$PWD/$app/MacOS/Editor" "$(dirname "$1")"
+fi

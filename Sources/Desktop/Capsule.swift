@@ -55,7 +55,7 @@ extension VoicePhase {
         guard let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? .main else { return }
         let safe = screen.visibleFrame
         let width = min(safe.width - 24, expanded ? 460 : 356)
-        let height: CGFloat = expanded ? 172 : 80
+        let height: CGFloat = expanded ? 236 : UserDefaults.standard.bool(forKey: "capsuleTranscript") ? 132 : 80
         let top = min(safe.maxY, screen.frame.maxY - screen.safeAreaInsets.top)
         setFrame(NSRect(x: safe.midX-width/2, y: top-height-8, width: width, height: height), display: true)
         orderFrontRegardless()
@@ -65,24 +65,35 @@ extension VoicePhase {
 private struct RecordingCapsule: View {
     @ObservedObject var session: Session
     @ObservedObject var voice: VoiceEngine
+    @AppStorage("capsuleTranscript") private var showWords = false
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if session.pending {
                 HStack {
-                    Text("Review edit in " + session.targetName).font(.headline)
+                    Text((session.isRetaking ? "Retake in " : "Review in ") + session.targetName).font(.headline).lineLimit(1)
                     Spacer()
                     Button("Cancel", action: session.cancel)
                     Button("Apply " + session.chord.rawValue + "↩", action: session.apply).buttonStyle(.borderedProminent)
                 }
-                ScrollView { Text(session.preview).frame(maxWidth: .infinity, alignment: .leading) }
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 8) {
+                        if !session.previous.isEmpty {
+                            Text("Original").font(.caption).foregroundStyle(.secondary)
+                            Text(verbatim: session.previous).foregroundStyle(.secondary)
+                            Divider()
+                            Text("Proposed edit").font(.caption).foregroundStyle(Color.voice)
+                        }
+                        Text(verbatim: session.preview)
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                }
             } else if session.busy {
                 HStack(spacing: 12) {
                     if voice.phase == .listening {
                         Meter(levels: session.levels).frame(width: 92, height: 24)
                     } else { ProgressView().controlSize(.small) }
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(voice.phase.label).font(.headline)
-                        Text(session.targetName).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        Text(session.isRetaking && voice.phase == .listening ? "Retaking" : voice.phase.label).font(.headline)
+                        Text(session.targetName + " · " + session.activeMode).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                     }
                     Spacer()
                     if voice.phase == .listening {
@@ -91,6 +102,9 @@ private struct RecordingCapsule: View {
                     Button("Cancel", systemImage: "xmark", action: session.cancel).labelsHidden()
                 }
                 .buttonStyle(.borderless)
+                if showWords && !voice.partial.isEmpty {
+                    Text(verbatim: String(voice.partial.suffix(160))).lineLimit(2).truncationMode(.head)
+                }
             } else {
                 Label(session.message, systemImage: "exclamationmark.triangle")
                     .fixedSize(horizontal: false, vertical: true)

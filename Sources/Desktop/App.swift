@@ -45,9 +45,15 @@ import AVFoundation
                 Button("Settings…") { show(.settings) }.keyboardShortcut(",")
             }
             CommandMenu("Dictation") {
+                Button("Search Just Say It…") {
+                    show(session.page ?? .home)
+                    session.showFinder = true
+                }.keyboardShortcut("k")
+                Divider()
                 Button(session.busy ? "Stop dictation" : "Dictate on Home") {
                     if session.busy { session.voice.stop() } else { show(.home); session.start() }
                 }.keyboardShortcut("d", modifiers: [.command, .shift])
+                    .disabled(session.readingFile || session.pending)
                 Button("Cancel", action: session.cancel).disabled(!session.busy)
             }
         }
@@ -60,6 +66,10 @@ import AVFoundation
                 Button("Cancel", action: session.cancel)
             }
             Button("Open Just Say It") { show(.home) }
+            Button("Search…") { show(session.page ?? .home); session.showFinder = true }
+            if let latest = session.latest {
+                Button("Copy last dictation") { session.copy(latest.text) }
+            }
             Button("Meetings") { show(.meetings) }
             Button("Settings…") { show(.settings) }
             Divider()
@@ -88,7 +98,19 @@ struct Workspace: View {
                 HStack(spacing: 10) {
                     Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 36, height: 36)
                     Text("Just Say It").font(.system(size: 17, weight: .semibold))
-                }.padding(.leading, 4).padding(.bottom, 20)
+                }.padding(.leading, 4).padding(.bottom, 12)
+                Button { session.showFinder = true } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "magnifyingglass")
+                        Text("Search")
+                        Spacer()
+                        Text("⌘K").font(.callout)
+                    }
+                    .foregroundStyle(.secondary).padding(.horizontal, 12).frame(height: 32)
+                    .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 8))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).accessibilityLabel("Search Just Say It").padding(.bottom, 12)
                 ForEach(Array(Page.allCases.enumerated()), id: \.offset) { i, page in
                     if page == .dictionary || page == .meetings { Divider().padding(8) }
                     if page == .models { Spacer() }
@@ -120,7 +142,7 @@ struct Workspace: View {
             Rectangle().fill(.primary.opacity(0.09)).frame(width: 1)
             VStack(alignment: .leading, spacing: 16) {
                 HStack(alignment: .center) {
-                    Text((session.page ?? .home).rawValue)
+                    Text(session.page == .home ? "Dictation" : (session.page ?? .home).rawValue)
                         .font(.system(size: 25, weight: .medium)).accessibilityAddTraits(.isHeader)
                     Spacer()
                     if meetings.isRecording && session.page != .meetings {
@@ -149,6 +171,7 @@ struct Workspace: View {
         .frame(minWidth: 900, minHeight: 636)
         .tint(.voice)
         .ignoresSafeArea(.container, edges: .top)
+        .sheet(isPresented: $session.showFinder) { FinderSheet(session: session) }
     }
     @ViewBuilder private var pane: some View {
         switch session.page ?? .home {

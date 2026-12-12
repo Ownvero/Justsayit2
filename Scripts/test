@@ -11,9 +11,11 @@ check() {
     ".build/tests/$suite"
 }
 check Library Sources/Library/*.swift
+check QuickSearch Sources/Library/*.swift
 check Delivery Sources/Delivery/*.swift
 check RewriteChecks Sources/Intelligence/Rewrite.swift
 check Writing Sources/Library/LocalStore.swift Sources/Writing/*.swift
+check WritingChallenge Sources/Writing/Rules.swift
 check ProviderChecks Sources/Intelligence/Provider*.swift
 check Automation Sources/Automation/*.swift
 check VoiceSignal Sources/Voice/*.swift
@@ -26,6 +28,8 @@ if [[ ${1:-} == --native ]]; then
     (cd .build/fixtures && sh ../../docs/rebuild/bench/fixture.sh)
     Scripts/swiftc -whole-module-optimization -parse-as-library Sources/Voice/*.swift Tests/VoiceCheck.swift -o .build/tests/VoiceCheck
     .build/tests/VoiceCheck .build/fixtures/britain.wav
+    Scripts/swiftc -whole-module-optimization -parse-as-library Sources/Voice/*.swift Sources/Desktop/VoiceNote.swift Tests/QuickNote.swift -o .build/tests/QuickNote
+    .build/tests/QuickNote .build/fixtures/britain.wav
     .build/tests/MeetingsTests .build/fixtures/britain.wav
     Scripts/test-native .build/fixtures/britain.wav
 fi

@@ -11,7 +11,7 @@ Scripts/check-update --self-test
 Scripts/distribute 2.0.0 --preflight
 ```
 
-Preflight builds from a freshly extracted archive of HEAD. This ensures ignored binaries and local edits are excluded. It checks both executable architectures, app signature structure, versions and SPDX header. Scripts/build also needs to work outside a Git checkout. A candidate uses version 2.0.0 and build 1. Any later update needs a larger integer build. The process is repeatable, while signing timestamps, notarisation tickets, compression and disk image metadata can change file hashes.
+Preflight builds from a freshly extracted archive of HEAD. This ensures ignored binaries and local edits are excluded. It checks both executable architectures, app signature structure, versions and SPDX header. Scripts/build also needs to work outside a Git checkout. The current development image uses version 2.0.0 and build 2. Any later update needs a larger integer build. The process is repeatable, while signing timestamps, notarisation tickets, compression and disk image metadata can change file hashes.
 
 ## Authorised production packaging
 

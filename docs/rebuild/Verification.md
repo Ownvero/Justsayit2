@@ -4,6 +4,8 @@
 
 Apple M2, 8 GiB, macOS 27.2.1, Swift 6.2.3, macOS 26.2 SDK. The comparison used synthetic inputs. No private meeting, customer dictionary, microphone recording or real API secret was used.
 
+[Build 2 changes, checks and limitations](Build2.md) · [Local voice note](screens/VoiceNote.png) · [Search](screens/Search.png)
+
 ## What works and what remains
 
 | Area | Implementation and observations | Limit or next gate |
@@ -11,9 +13,9 @@ Apple M2, 8 GiB, macOS 27.2.1, Swift 6.2.3, macOS 26.2 SDK. The comparison used 
 | Repository | Empty base in Justsayit2. Original [three heads, attribution and licence review](Baseline.md). [Ten source projects, commercial workflows and model inspection](Research.md). | Complete release-specific licence review. No legacy source or model redistribution. |
 | Capture | AVAudioEngine, format conversion, adaptive endpoint, partial and final recognition, sleep and route interruption, cancellation. Stereo conversion, silence, overload and lifecycle tests passed. | Obtain live consent and test actual USB, Bluetooth, AirPods, input switching and sleep/wake. Recovery retains available text and starts a fresh turn. |
 | Models | Apple on-device speech with four profiles and installed-language checks. [Apple results](Voice.md) and [Whisper CPU and Metal comparison](Whisper.md). | Profiles adjust one recogniser. No in-app Whisper or Parakeet engine. Apple manages downloads. No independent asset hash, byte-range resume or memory bound on the Apple service. Benchmark Parakeet, Nemotron, other languages and energy. |
-| Dictation | Global hold, toggle, hands-free, command, rewrite and retry shortcuts. Three modifier combinations. Default registrations, Esc and confirmation succeeded. | No arbitrary per-action key recording. Validate activation, permissions, cancellation and finish on physical microphones. |
+| Dictation | Global hold, toggle, hands-free, command, rewrite, Retake and retry shortcuts. Three modifier combinations. Default registrations, Esc and confirmation succeeded. | No arbitrary per-action key recording. Validate activation, permissions, cancellation and finish on physical microphones. |
 | Delivery | Direct AX write after process, window, element and range validation. A synthetic WAV passed through the real speech engine, formatter and a separate native editor. The editor entered a protected field only following the expected replacement. Changed selection, unconfirmed selection and duplicate write were refused. Clipboard change count stayed fixed. | One controlled editor cannot establish application coverage. Unsupported fields fail closed. Fresh retry requires a matching app, empty selection and explicit review. No retry on ambiguous dispatch. Confirm with real browser, Office, messaging and IDE windows. |
-| Writing | [Modes, app overrides, templates, dictionary, phonetic review, snippets, CSV/JSON and commands](Writing.md). Synthetic migration, plural aliases, negation, commitments and provider contract checks passed. Histories keep original and edited versions when enabled. | English grammar is limited. Site-level routing, background shared dictionary synchronisation, automatic learning and surrounding or visual context are absent. No live Apple Intelligence, Translate, provider or authenticated Keychain trial. |
+| Writing | [Modes, app overrides, templates, dictionary, phonetic review, snippets, CSV/JSON and commands](Writing.md). Synthetic migration, plural aliases, negation, commitments and provider contract checks passed. Histories keep original and edited versions when enabled. | English grammar is limited. Cursor spacing is optional and limited to one UTF-16 unit per side. Site-level routing, background dictionary synchronisation and visual context are absent. No live Apple Intelligence, Translate, provider or authenticated Keychain trial. |
 | Meetings | [Consent, two capture channels, timestamps, playback, checkpoint recovery and editing](Meetings.md). Synthetic WAV and MP4 import, batch transcription, language pinning, reopen, seven export formats and purge tests passed. | Source channels and manual speaker edits only. No automatic identity separation within a channel. Live microphone and Mac audio synchronisation, extended calls, interruption and recovery on real hardware need testing. Last in-progress section is vulnerable to a crash. |
 | Privacy | SQLite v2 with FTS5 and secure deletion, opt-in retention, AES-GCM history export with salted PBKDF2, authenticated loopback and CLI. Wrong key, modified data, repeated restore, catalogue corruption and deletion tests passed. [Automation](Automation.md) starts disabled. | Backup only covers dictations. OS snapshots, copied exports and physical flash erasure are outside these controls. No claim of audited zero network activity or encryption of the live database. |
 | Design | [All eight native panes and captures](Decisions.md), responsive audio meter, reduced-motion path, appearance and shortcut controls. | Complete VoiceOver, increased contrast, keyboard traversal and physical multi-display, notch and scaling matrix. |
@@ -45,6 +47,9 @@ Scripts/swiftc -O -whole-module-optimization -parse-as-library Sources/Voice/*.s
 
 | Defect | Outcome |
 |---|---|
+| Retake expired during capture and could append new text | A native controller regression failed before the fix. The new text now stays on Home. |
+| Delayed speech setup could lose a short turn | Capture before setup, drain on release and stop on overflow. The first and last words survived an injected delay. |
+| A large dictionary repeated index construction during formatting | Precompute on mutation or loading and check copies and decoded entries. See [timings](Writing.md). |
 | Duplicate SwiftBridging declarations after an SDK upgrade | Build wrapper uses a process-local VFS overlay. |
 | Temporary directory symlink rejected by SQLite NOFOLLOW | Resolve the directory before opening the database. Reopen test passes. |
 | Resampler dropped trailing output | Drain at EOF. Stereo and endpoint checks pass. |
@@ -61,13 +66,13 @@ Scripts/swiftc -O -whole-module-optimization -parse-as-library Sources/Voice/*.s
 
 The next high-value check is a consented live run from key-down to verified text in a real target. Preserve a separate record of permission state, hardware, OS build, language, target version and failure reason. Capture timings and counts only. Keep the branch in draft while release gates are open.
 
-## Integrated packaging checkpoint
+## First integrated packaging checkpoint
 
 The third native render included the recovery shortcut and captured Settings in light appearance. The optimised build completed. The extracted development ZIP passed SHA-256 and ad hoc signature checks. An AX smoke test launched its actual executable, found Start dictation on Home, navigated to Dictionary and found Add word. This check requires an English UI, installed en-GB model, the app closed and Accessibility for the test runner. It does not request microphone permission. Reproduce with `Scripts/build` followed by `Scripts/test-package` on a test account.
 
 The offline release preflight rebuilt commit `85458c7` from a clean Git archive and passed its app, CLI, version, architecture, source inventory and manifest checks. `Scripts/dev-image` builds an ad hoc local disk image from a clean archive with corresponding source. The development image is unsuitable for public release. No Gatekeeper bypass or production signing is part of this process.
 
-## Local development image
+## First development image
 
 `Scripts/dev-image` created a local arm64 disk image from `d3a98edbc967d50e717d4ee780402166de5d3927`. It contains the app, CLI, Applications link, GPL text, README, SPDX inventory and matching source archive. The image passed internal volume verification and SHA-256 rechecking after copying. We mounted it read-only, verified the app and nested helper signature structure, compared the archived session source, invoked CLI help and exercised Home → Dictionary in the mounted app. No public binary was uploaded.
 

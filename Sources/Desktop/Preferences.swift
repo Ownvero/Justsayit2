@@ -5,6 +5,8 @@ struct Preferences: View {
     @ObservedObject var session: Session
     @AppStorage("theme") private var theme = "System"
     @AppStorage("keepDays") private var retention = 0
+    @AppStorage("edgeSpacing") private var edgeSpacing = false
+    @AppStorage("capsuleTranscript") private var showWords = false
     @AppStorage("blocked") private var blocked = ""
     @AppStorage("rewrite") private var rewrite: Rewrite = .shorten
     @AppStorage("direction") private var direction = "Correct punctuation and keep the original tone."
@@ -21,12 +23,14 @@ struct Preferences: View {
                 Picker("Shortcut modifiers", selection: Binding(get: { session.chord }, set: { session.bind($0) })) {
                     ForEach(Chord.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                 }.disabled(session.busy)
-                ForEach([Action.hold,.toggle,.handsFree,.command,.rewrite,.retry], id: \.rawValue) { action in
+                ForEach([Action.hold,.toggle,.handsFree,.command,.rewrite,.retake,.retry], id: \.rawValue) { action in
                     LabeledContent(action.title) {
                         if session.conflicts.contains(action) { Text("In use").foregroundStyle(.red) }
                         Keys(chord: session.chord, action: action)
                     }
                 }
+                Text("To retake, leave the cursor at the end of your last dictation. Within two minutes, press the retake shortcut, speak the new wording and press it again. Only the exact insertion is checked. Review before applying.")
+                    .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 Text("Press Esc to cancel. For voice commands, press the shortcut again to finish. Try “uppercase”, “replace selection with…”, “insert snippet…”, “delete selection”, “move left”, “end of line”, “undo” or “redo”. Review changes before applying them.")
                     .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
@@ -54,7 +58,9 @@ struct Preferences: View {
                         Button("Remove") { blocked = blocked.split(separator: "\n").filter { $0 != id }.joined(separator: "\n") }
                     }
                 }
-                Text("Dictation checks the active text field and selection range. Voice editing reads the selection when needed. Surrounding text and screenshots are excluded.").foregroundStyle(.secondary)
+                Toggle("Show live words in the floating recorder", isOn: $showWords)
+                Toggle("Add spaces at the cursor", isOn: $edgeSpacing)
+                Text("Spacing checks one character on either side in supported fields. This context is discarded immediately. Verbatim and developer modes preserve exact spacing. Voice edits read the requested selection. Screenshots are never used.").foregroundStyle(.secondary)
             }
             Section("Local history") {
                 Picker("Save new dictations", selection: $retention) {
@@ -76,7 +82,9 @@ struct Preferences: View {
             Section("Optional provider") { ProviderSettings() }
             Section("Local automation") { APIControls() }
             Section("About") {
-                Text("Just Say It 2 · 2.0.0 (1) · Development build")
+                let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "–"
+                let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "–"
+                Text("Just Say It 2 · \(version) (\(build)) · Development build")
                 Button("View licences and attribution") {
                     if let url = Bundle.main.url(forResource: "NOTICE", withExtension: "txt") { NSWorkspace.shared.open(url) }
                 }
