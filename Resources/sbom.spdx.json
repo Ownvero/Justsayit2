@@ -1,0 +1,28 @@
+{
+  "spdxVersion": "SPDX-2.3",
+  "dataLicense": "CC0-1.0",
+  "SPDXID": "SPDXRef-DOCUMENT",
+  "name": "Just Say It 2 macOS 2.0.0 build 1",
+  "documentNamespace": "https://github.com/kierantrestain/Justsayit2/sbom/5484c124-0064-43ed-93ff-e36b1add52eb",
+  "creationInfo": {
+    "created": "2026-12-12T00:00:00Z",
+    "creators": ["Tool: Codex"]
+  },
+  "documentDescribes": ["SPDXRef-App", "SPDXRef-CLI"],
+  "packages": [
+    {
+      "SPDXID": "SPDXRef-App", "name": "Just Say It 2", "versionInfo": "2.0.0",
+      "downloadLocation": "https://github.com/kierantrestain/Justsayit2",
+      "filesAnalyzed": false, "licenseConcluded": "GPL-3.0-only",
+      "licenseDeclared": "GPL-3.0-only", "copyrightText": "NOASSERTION",
+      "comment": "Source inventory. No external Swift packages or redistributed models. Uses Apple system libraries including Speech, AVFoundation, CryptoKit, CommonCrypto, Network, SwiftUI, AppKit, SQLite, ScreenCaptureKit, Translation and FoundationModels."
+    },
+    {
+      "SPDXID": "SPDXRef-CLI", "name": "jsi", "versionInfo": "2.0.0",
+      "downloadLocation": "https://github.com/kierantrestain/Justsayit2",
+      "filesAnalyzed": false, "licenseConcluded": "GPL-3.0-only",
+      "licenseDeclared": "GPL-3.0-only", "copyrightText": "NOASSERTION"
+    }
+  ],
+  "relationships": [{"spdxElementId":"SPDXRef-App","relationshipType":"CONTAINS","relatedSpdxElement":"SPDXRef-CLI"}]
+}

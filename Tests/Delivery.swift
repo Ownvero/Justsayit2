@@ -2,6 +2,13 @@ import Foundation
 @main struct DeliveryChecks {
     @MainActor static func main() {
         let start = FieldIdentity(pid: 1, window: "Window", field: "Body", selection: NSRange(location: 7, length: 0))
+        let id = UUID()
+        var recovery = Recovery(id: id, bundle: "original.app")
+        precondition(!recovery.take(id: id, bundle: "other.app", selectionLength: 0))
+        precondition(!recovery.take(id: id, bundle: "original.app", selectionLength: 1))
+        precondition(!recovery.take(id: UUID(), bundle: "original.app", selectionLength: 0))
+        precondition(recovery.take(id: id, bundle: "original.app", selectionLength: 0))
+        precondition(!recovery.take(id: id, bundle: "original.app", selectionLength: 0))
         var stale = start
         var count = 0
         for i in 0..<1000 {

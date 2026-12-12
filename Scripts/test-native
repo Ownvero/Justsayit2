@@ -12,5 +12,5 @@ cat > "$app/Info.plist" <<'PLIST'
 PLIST
 Scripts/swiftc -parse-as-library Tests/Editor.swift -o "$app/MacOS/Editor"
 codesign -s - -f .build/Editor.app
-Scripts/swiftc -parse-as-library Sources/Delivery/*.swift Tests/NativeDelivery.swift -o .build/native
-.build/native "$PWD/$app/MacOS/Editor"
+Scripts/swiftc -whole-module-optimization -parse-as-library Sources/Delivery/*.swift Sources/Writing/{Rules,Archive}.swift Sources/Voice/{VoiceSettings,Recognition}.swift Tests/NativeDelivery.swift -o .build/native
+.build/native "$PWD/$app/MacOS/Editor" "$@"

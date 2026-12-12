@@ -23,6 +23,15 @@ struct Element: Equatable {
         guard AXUIElementCopyAttributeValue(ref, name as CFString, &value) == .success else { return nil }
         return value
     }
+    // Optional AX attributes are absent on some native text views. A failed read
+    // or unexpected type is different from explicit lack of support.
+    func securityAttribute<T>(_ name: String, type: T.Type) throws -> T? {
+        var value: CFTypeRef?
+        let response = AXUIElementCopyAttributeValue(ref, name as CFString, &value)
+        if response == .attributeUnsupported || (response == .noValue && name == kAXSubroleAttribute) { return nil }
+        guard response == .success, let typed = value as? T else { throw DeliveryFailure.unsupported }
+        return typed
+    }
     func child(_ name: String) -> Element? {
         guard let value = read(name), CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
         return Element(ref: value as! AXUIElement)
@@ -72,12 +81,12 @@ struct Element: Equatable {
         var fieldPID: pid_t = 0
         guard AXUIElementGetPid(field.ref, &fieldPID) == .success, fieldPID == pid else { throw DeliveryFailure.changed }
         let role = field.read(kAXRoleAttribute) as? String
-        let subrole = field.read(kAXSubroleAttribute) as? String
+        let subrole = try field.securityAttribute(kAXSubroleAttribute, type: String.self)
         guard subrole != kAXSecureTextFieldSubrole,
-              (field.read("AXProtectedContent") as? Bool) != true,
-              (field.read("AXValueProtected") as? Bool) != true else { throw DeliveryFailure.blocked }
+              try field.securityAttribute("AXProtectedContent", type: Bool.self) != true,
+              try field.securityAttribute("AXValueProtected", type: Bool.self) != true else { throw DeliveryFailure.blocked }
         guard [kAXTextFieldRole, kAXTextAreaRole, kAXComboBoxRole].contains(role),
-              (field.read(kAXEnabledAttribute) as? Bool) != false,
+              try field.securityAttribute(kAXEnabledAttribute, type: Bool.self) != false,
               field.canSet(kAXSelectedTextAttribute),
               let range = field.range else { throw DeliveryFailure.unsupported }
         let stamp = FieldIdentity(pid: pid, window: window, field: field, selection: range)
@@ -96,6 +105,7 @@ struct Element: Equatable {
     }
 
     func insert(_ text: String, replacing original: String? = nil) throws {
+        guard range.length == 0 || original != nil else { throw DeliveryFailure.changed }
         if let original, try selected() != original { throw DeliveryFailure.changed }
         try dispatch(kAXSelectedTextAttribute, text as CFString)
     }

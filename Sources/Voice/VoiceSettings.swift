@@ -21,8 +21,8 @@ struct VoiceSettings {
     let endpoint: Double
     let reporting: Set<SpeechTranscriber.ReportingOption>
 
-    init(profile: VoiceProfile? = nil, defaults: UserDefaults = .standard) {
-        localeCode = defaults.string(forKey: "voice.locale") ?? "en-GB"
+    init(profile: VoiceProfile? = nil, defaults: UserDefaults = .standard, localeCode: String? = nil) {
+        self.localeCode = localeCode ?? defaults.string(forKey: "voice.locale") ?? "en-GB"
         self.profile = profile ?? VoiceProfile(rawValue: defaults.string(forKey: "voice.profile") ?? "") ?? .balanced
         switch self.profile {
         case .fast:

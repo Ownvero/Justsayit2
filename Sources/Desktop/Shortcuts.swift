@@ -2,7 +2,7 @@ import Carbon
 import SwiftUI
 
 enum Action: UInt32, CaseIterable {
-    case hold = 1, toggle, handsFree, command, rewrite, cancel, confirm
+    case hold = 1, toggle, handsFree, command, rewrite, retry, cancel, confirm
     var title: String {
         switch self {
         case .hold: "Hold to speak"
@@ -10,6 +10,7 @@ enum Action: UInt32, CaseIterable {
         case .handsFree: "Stop after silence"
         case .command: "Voice command"
         case .rewrite: "Rewrite selection"
+        case .retry: "Retry held dictation"
         case .cancel: "Cancel"
         case .confirm: "Apply edit"
         }
@@ -21,6 +22,7 @@ enum Action: UInt32, CaseIterable {
         case .handsFree: "H"
         case .command: "E"
         case .rewrite: "R"
+        case .retry: "I"
         case .cancel: "Esc"
         case .confirm: "Return"
         }
@@ -32,6 +34,7 @@ enum Action: UInt32, CaseIterable {
         case .handsFree: kVK_ANSI_H
         case .command: kVK_ANSI_E
         case .rewrite: kVK_ANSI_R
+        case .retry: kVK_ANSI_I
         case .cancel: kVK_Escape
         case .confirm: kVK_Return
         }

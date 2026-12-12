@@ -21,7 +21,7 @@ enum VoicePhase: Equatable { case idle, starting, listening, finishing }
     private var stream: VoiceStream?
     private var observations = Set<AnyCancellable>()
 
-    func start(handsFree: Bool = false, vocabulary: [String] = []) {
+    func start(handsFree: Bool = false, vocabulary: [String] = [], settings: VoiceSettings = VoiceSettings()) {
         guard phase == .idle else { return }
         let id = UUID()
         turn = id
@@ -30,7 +30,7 @@ enum VoicePhase: Equatable { case idle, starting, listening, finishing }
         job = Task { [weak self] in
             guard let self, turn == id, !Task.isCancelled else { return }
             do {
-                try await listen(id: id, handsFree: handsFree, vocabulary: vocabulary)
+                try await listen(id: id, handsFree: handsFree, vocabulary: vocabulary, settings: settings)
             } catch {
                 guard turn == id else { return }
                 fail(error as? VoiceFailure ?? .busy)
@@ -68,7 +68,7 @@ enum VoicePhase: Equatable { case idle, starting, listening, finishing }
         onError?(error.localizedDescription)
     }
 
-    private func listen(id: UUID, handsFree: Bool, vocabulary: [String]) async throws {
+    private func listen(id: UUID, handsFree: Bool, vocabulary: [String], settings: VoiceSettings) async throws {
         switch AVCaptureDevice.authorizationStatus(for: .audio) {
         case .notDetermined:
             guard await AVCaptureDevice.requestAccess(for: .audio) else { throw VoiceFailure.permission }
@@ -77,7 +77,6 @@ enum VoicePhase: Equatable { case idle, starting, listening, finishing }
         }
         try Task.checkCancellation()
         timeout(id: id, seconds: 15)
-        let settings = VoiceSettings()
         let pass = try await SpeechPass(vocabulary: vocabulary, settings: settings)
         let format = try await pass.audioFormat()
         try Task.checkCancellation()

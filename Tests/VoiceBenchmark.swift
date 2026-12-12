@@ -59,7 +59,9 @@ import Foundation
         precondition(settings.localeCode == "en-GB")
         var measured = [Double]()
         var errors = 0, words = 0, terms = 0, hits = 0
-        for index in 0...21 {
+        let samples = CommandLine.arguments.count > 3 ? Int(CommandLine.arguments[3]) ?? 0 : 21
+        guard (1...10_000).contains(samples) else { throw VoiceFailure.unreadable }
+        for index in 0...samples {
             let original = fixtures[max(0, index - 1) % fixtures.count]
             let start = DispatchTime.now().uptimeNanoseconds
             let pass = try await SpeechPass(vocabulary: [], settings: settings)
@@ -83,7 +85,7 @@ import Foundation
             }
         }
         measured.sort()
-        print(profile.rawValue, "warm median ms", measured[10], "p95 ms", measured[19],
+        print(profile.rawValue, "warm median ms", measured[(samples-1)/2], "p95 ms", measured[(samples*95-1)/100],
               "word errors", errors, "of", words, "key terms", hits, "of", terms)
     }
 }

@@ -68,7 +68,12 @@ import Combine
     }
 
     func eraseAll() throws {
-        for note in notes { try remove(note.id) }
+        guard !busy else { throw MeetingFailure.busy }
+        stopPlaying()
+        try library.eraseAll()
+        notes.removeAll()
+        selected = nil
+        error = nil
     }
 
     func record(includeSystem: Bool, keep: Bool) {
@@ -77,7 +82,7 @@ import Combine
         error = nil
         paused = false
         let title = Date.now.formatted(date: .abbreviated, time: .shortened)
-        let note = MeetingNote(title: title, keepAudio: keep, interrupted: true)
+        let note = MeetingNote(title: title, keepAudio: keep, interrupted: true, localeCode: VoiceSettings().localeCode)
         do {
             try persist(note)
             let folder = try library.createFolder(for: note.id)
@@ -161,11 +166,13 @@ import Combine
         stopPlaying()
         error = nil
         paused = false
+        let locale = VoiceSettings().localeCode
         job = Task {
             defer { ended() }
             for (index, url) in urls.enumerated() {
                 if Task.isCancelled { break }
-                var note = MeetingNote(title: url.deletingPathExtension().lastPathComponent, keepAudio: keep, interrupted: true)
+                var note = MeetingNote(title: url.deletingPathExtension().lastPathComponent, keepAudio: keep,
+                                       interrupted: true, localeCode: locale)
                 progress = "Preparing file \(index+1) of \(urls.count)…"
                 do {
                     try persist(note)
@@ -192,8 +199,13 @@ import Combine
         }
     }
 
-    func resume(_ id: UUID) {
-        guard job == nil, let note = notes.first(where: { $0.id == id }), !note.pending.isEmpty else { return }
+    func resume(_ id: UUID, legacyLocale: String? = nil) {
+        guard job == nil, var note = notes.first(where: { $0.id == id }), !note.pending.isEmpty else { return }
+        if note.localeCode == nil {
+            guard let legacyLocale else { report(VoiceFailure.missingLanguage); return }
+            note.localeCode = legacyLocale
+            do { try persist(note) } catch { report(error); return }
+        }
         if !isRecording { progress = "Transcribing…"; error = nil }
         paused = false
         job = Task {
@@ -216,12 +228,14 @@ import Combine
     }
 
     private func drain(_ id: UUID) async throws {
+        guard let locale = notes.first(where: { $0.id == id })?.localeCode else { throw VoiceFailure.missingLanguage }
+        let settings = VoiceSettings(localeCode: locale)
         while let part = notes.first(where: { $0.id == id })?.pending.first {
             try Task.checkCancellation()
             let url = try library.media(part, in: id)
             let token = UUID()
             processingToken = token
-            let transcript = try await VoiceFile.transcribe(url) { [weak self] text in
+            let transcript = try await VoiceFile.transcribe(url, settings: settings) { [weak self] text in
                 Task { @MainActor in
                     if self?.processingToken == token { self?.preview = String(text.suffix(280)) }
                 }

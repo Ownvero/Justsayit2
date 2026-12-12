@@ -1,0 +1,32 @@
+#!/bin/bash
+set -eu
+cd "$(dirname "$0")/.."
+[[ "$(uname -m)" == arm64 ]] || { echo "Use an Apple Silicon Mac with the macOS 26 SDK." >&2; exit 2; }
+mkdir -p .build dist
+parent=dist
+flags=(-O)
+if [[ ${1:-} == --snapshots ]]; then
+  parent=.build
+  flags=(-Onone -D SNAPSHOTS Tests/Snapshot.swift)
+fi
+app="$parent/Just Say It 2.app"
+contents="$app/Contents"
+mkdir -p "$contents"/{MacOS,Resources,Helpers} .build/Voice.iconset
+cp Resources/Info.plist "$contents/"
+cp LICENSE Resources/NOTICE.txt "$contents/Resources/"
+if [[ $parent == .build ]]; then
+    plutil -replace CFBundleIdentifier -string org.justsayit.preview "$contents/Info.plist"
+fi
+Scripts/swiftc Scripts/Icon.swift -o .build/icon
+.build/icon .build/Voice.iconset
+iconutil -c icns .build/Voice.iconset -o "$contents/Resources/Voice.icns"
+Scripts/swiftc -O -whole-module-optimization Sources/Automation/Channel.swift CLI/*.swift -o "$contents/Helpers/jsi"
+Scripts/swiftc -parse-as-library -whole-module-optimization "${flags[@]}" Sources/*/*.swift -o "$contents/MacOS/JustSayIt2"
+codesign --force --sign - "$contents/Helpers/jsi"
+codesign --force --sign - "$app"
+codesign --verify --strict --deep --verbose=2 "$app"
+if [[ $parent == dist ]]; then
+  cp Resources/sbom.spdx.json dist/
+  ditto -c -k --keepParent "$app" "dist/Just-Say-It-2-dev.zip"
+  (cd dist && shasum -a 256 Just-Say-It-2-dev.zip sbom.spdx.json > SHA256SUMS)
+fi

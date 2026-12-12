@@ -14,7 +14,11 @@ enum StorageFailure: LocalizedError {
 
 /// A private connection for each transaction. Never pass a handle to views or hold a lock over audio work.
 final class LocalStore: Sendable {
+    #if SNAPSHOTS
+    static let shared = LocalStore(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+    #else
     static let shared = LocalStore(directory: URL.applicationSupportDirectory.appending(path: "JustSayIt2"))
+    #endif
     let directory: URL
     init(directory: URL) { self.directory = directory }
 

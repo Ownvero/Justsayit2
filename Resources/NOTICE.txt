@@ -1,0 +1,7 @@
+Just Say It 2 · Development build · 12 December 2026
+
+New native implementation for the Just Say It project. Original Just Say It 1.x credits Altic and the FluidVoice contributors. See the baseline and audit in docs/rebuild. No legacy application source, artwork, model weights or third-party frameworks are bundled. This build uses Apple system frameworks and the macOS system SQLite library.
+
+GNU General Public License version 3. See LICENSE included in this folder. Distributed without warranty. Source and build instructions for this development branch are available at https://github.com/kierantrestain/Justsayit2/tree/rebuild/native-2
+
+Design research included Meta Astryx and Unslop by Damir Sokolovsky (CC BY 4.0, https://github.com/heydamir/unslop). The research tools are separate from the application.

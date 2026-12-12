@@ -67,16 +67,65 @@ import AVFoundation
         try library.remove(recording.id)
         let remaining = try library.open()
         precondition(remaining.isEmpty && !FileManager.default.fileExists(atPath: media.path))
+        // A broken row prevents the desk from loading any notes. Purge still owns
+        // every meeting row and recording, including orphan files.
+        try library.save(recording)
+        let validMedia = try library.createFolder(for: recording.id)
+        let orphan = try library.createFolder(for: UUID())
+        for folder in [validMedia, orphan] {
+            try FileManager.default.copyItem(at: directory.appending(path: first.file), to: folder.appending(path: first.file))
+        }
+        let corrupt = "meeting/v1/" + UUID().uuidString
+        try store.write(corrupt, Data("invalid".utf8))
+        let unrelated = Data("other settings".utf8)
+        try store.write("writing.v2", unrelated)
+        let damaged = MeetingDesk(store: store)
+        precondition(damaged.error != nil && damaged.notes.isEmpty)
+        try damaged.eraseAll()
+        let brokenRow = try store.read(corrupt)
+        let untouched = try store.read("writing.v2")
+        guard brokenRow == nil, (try library.open()).isEmpty,
+              !FileManager.default.fileExists(atPath: validMedia.path),
+              !FileManager.default.fileExists(atPath: orphan.path),
+              untouched == unrelated, FileManager.default.fileExists(atPath: directory.appending(path: first.file).path)
+        else { print("Purge failed with a damaged catalogue"); exit(1) }
+        try damaged.eraseAll() // repeated purge with no audio directory
         if let input = CommandLine.arguments.dropFirst().first {
             let desk = MeetingDesk(store: store)
             let url = URL(fileURLWithPath: input)
+            let defaults = UserDefaults.standard
+            let arguments = defaults.volatileDomain(forName: UserDefaults.argumentDomain)
+            defer { defaults.setVolatileDomain(arguments, forName: UserDefaults.argumentDomain) }
+            defaults.setVolatileDomain(["voice.locale": "en-GB"], forName: UserDefaults.argumentDomain)
             desk.addFiles([url, url], keep: false)
+            do { try desk.eraseAll(); preconditionFailure("Purge accepted while importing") }
+            catch MeetingFailure.busy {}
+            defaults.setVolatileDomain(["voice.locale": "zz-ZZ"], forName: UserDefaults.argumentDomain)
             while desk.busy { try await Task.sleep(for: .milliseconds(100)) }
-            if let error = desk.error { print(error) }
+            if let error = desk.error { print(error); exit(1) }
             precondition(desk.notes.count == 2 && desk.notes.allSatisfy { !$0.lines.isEmpty && $0.pending.isEmpty })
             let restored = try library.open()
             precondition(restored.count == 2 && restored[0].lines.count == desk.notes[0].lines.count)
+            precondition(restored.allSatisfy { $0.localeCode == "en-GB" })
             try desk.eraseAll()
+            // Simulate a restart with a different active language. Older notes
+            // require the language shown on the resume button before processing.
+            for language in ["en-GB", nil] as [String?] {
+                var pending = MeetingNote(title: "Resume", keepAudio: false, interrupted: true, localeCode: language)
+                for part in try await library.importTrack(from: url, into: pending.id) { pending.append(part) }
+                try library.save(pending)
+                let restarted = MeetingDesk(store: store)
+                restarted.resume(pending.id)
+                if language == nil {
+                    precondition(!restarted.busy && restarted.error != nil)
+                    restarted.resume(pending.id, legacyLocale: "en-GB")
+                }
+                while restarted.busy { try await Task.sleep(for: .milliseconds(100)) }
+                let finished = try library.open()
+                precondition(finished.count == 1 && finished[0].localeCode == "en-GB")
+                precondition(!finished[0].lines.isEmpty && finished[0].pending.isEmpty)
+                try restarted.eraseAll()
+            }
             let cleared = try library.open()
             precondition(cleared.isEmpty)
             print("Batch media import, recognition and purge passed")

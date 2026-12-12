@@ -1,0 +1,118 @@
+#!/bin/bash
+# Dedicated release workflow. Only --submit-to-apple may contact a service.
+set -euo pipefail
+umask 077
+export LC_ALL=C
+cd "$(dirname "$0")/.."
+die() { printf '%s\n' "$*" >&2; exit 1; }
+
+version=${1:-}
+mode=${2:---preflight}
+[[ $# -le 2 && $version =~ ^[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}$ ]] || die 'Usage: distribute VERSION [--preflight|--submit-to-apple]'
+[[ $mode == --preflight || $mode == --submit-to-apple ]] || die 'Unknown mode'
+if [[ $mode == --submit-to-apple ]]; then
+    [[ ${JSI_DEVELOPER_ID:-} =~ ^[0-9A-F]{40}$ ]] || die 'Set JSI_DEVELOPER_ID to the exact Developer ID Application SHA-1 identity'
+    security find-identity -v -p codesigning |
+        awk -v hash="$JSI_DEVELOPER_ID" '$2==hash && /"Developer ID Application: /{ok=1} END {exit !ok}' ||
+        die 'Matching valid Developer ID Application identity not found'
+    [[ -n ${JSI_NOTARY_PROFILE:-} ]] || die 'Set JSI_NOTARY_PROFILE to the notarytool Keychain profile'
+    [[ ${JSI_UPDATE_KEY:-} = /* && -f $JSI_UPDATE_KEY && ! -L $JSI_UPDATE_KEY && -O $JSI_UPDATE_KEY ]] ||
+        die 'Provide an owned private signing key file via JSI_UPDATE_KEY'
+    [[ $(stat -f %Lp "$JSI_UPDATE_KEY") =~ ^[46]00$ ]] || die 'Use mode 400 or 600 on the update key'
+    keydir=$(cd "$(dirname "$JSI_UPDATE_KEY")" && pwd -P)
+    [[ "$keydir/" != "$(pwd -P)/"* ]] || die 'The private key must be outside the repository'
+    [[ ${JSI_UPDATE_PUBLIC:-} = /* && -f $JSI_UPDATE_PUBLIC ]] || die 'Set JSI_UPDATE_PUBLIC to the independently trusted public PEM'
+fi
+[[ $(uname -m) == arm64 ]] || die 'Release builds require an Apple Silicon Mac'
+[[ -z $(git status --porcelain --untracked-files=normal) ]] || die 'Commit or isolate all work before packaging'
+commit=$(git rev-parse --verify HEAD)
+release="$PWD/dist/release-$version"
+[[ ! -e $release && ! -L $release ]] || die 'Release directory already exists'
+mkdir -p dist
+temp=$(mktemp -d "$PWD/dist/.packaging.XXXXXX")
+trap 'rm -rf "$temp"' EXIT
+work="$temp/source"
+out="$temp/release"
+umask 022
+mkdir "$work" "$out" "$temp/volume"
+sourceArchive="Just-Say-It-2-$version-source.tar.gz"
+git archive --format=tar.gz "$commit" > "$out/$sourceArchive"
+tar -xzf "$out/$sourceArchive" -C "$work"
+(cd "$work" && Scripts/build)
+app="$temp/volume/Just Say It 2.app"
+ditto "$work/dist/Just Say It 2.app" "$app"
+helper="$app/Contents/Helpers/jsi"
+plist="$app/Contents/Info.plist"
+[[ -x $helper ]] || die 'Missing CLI'
+[[ $(plutil -extract CFBundleShortVersionString raw "$plist") == "$version" ]] || die 'Version mismatch'
+build=$(plutil -extract CFBundleVersion raw "$plist")
+[[ $build =~ ^[1-9][0-9]{0,9}$ && $build -le 2147483647 ]] || die 'Build number must be a positive integer'
+executable=$(plutil -extract CFBundleExecutable raw "$plist")
+for binary in "$helper" "$app/Contents/MacOS/$executable"; do
+    lipo "$binary" -verify_arch arm64
+done
+codesign --verify --strict --deep "$app"
+cp "$work/dist/sbom.spdx.json" "$out/"
+jq -e '(.spdxVersion | startswith("SPDX-"))' "$out/sbom.spdx.json" >/dev/null
+cp "$work/LICENSE" "$out/LICENSE"
+Scripts/check-update --self-test
+if [[ $mode == --preflight ]]; then
+    echo 'Offline source, version, architecture, ad hoc signature, SBOM and manifest checks passed'
+    echo 'Developer ID, notarization and Gatekeeper are still unverified'
+    exit
+fi
+
+# Test the separately pinned key pair before submitting anything.
+printf '%s' "$commit" > "$temp/challenge"
+openssl dgst -sha256 -sign "$JSI_UPDATE_KEY" -out "$temp/proof" "$temp/challenge"
+openssl dgst -sha256 -verify "$JSI_UPDATE_PUBLIC" -signature "$temp/proof" "$temp/challenge"
+for payload in "$helper" "$app"; do
+    if [[ "$payload" == "$app" ]]; then
+        codesign --force --timestamp --options runtime --sign "$JSI_DEVELOPER_ID" \
+            --entitlements "$work/Resources/Release.entitlements" "$payload"
+        codesign -d --entitlements - "$payload" > "$temp/verified.plist"
+        [[ $(/usr/libexec/PlistBuddy -c 'Print :com.apple.security.device.audio-input' "$temp/verified.plist") == true ]] ||
+            die 'Signed app lacks the microphone entitlement'
+    else
+        codesign --force --timestamp --options runtime --sign "$JSI_DEVELOPER_ID" "$payload"
+    fi
+    codesign --verify --strict "$payload"
+done
+codesign --verify --deep --strict "$app"
+notarize() {
+    local file=$1 report=$2
+    xcrun notarytool submit "$file" --keychain-profile "$JSI_NOTARY_PROFILE" --wait --output-format json > "$report"
+    jq -e '.status == "Accepted" and (.id | length > 0)' "$report" >/dev/null ||
+        die 'Apple did not accept the submission. Consult the notary service history.'
+    jq -r '.id' "$report" >> "$out/notary-ids.txt"
+}
+ditto -c -k --keepParent "$app" "$temp/submission.zip"
+notarize "$temp/submission.zip" "$temp/app-result.json"
+xcrun stapler staple "$app"
+xcrun stapler validate "$app"
+spctl --assess --type execute "$app"
+ln -s /Applications "$temp/volume/Applications"
+image="Just-Say-It-2-$version-arm64.dmg"
+hdiutil create -format UDZO -volname "Just Say It 2" -srcfolder "$temp/volume" "$out/$image"
+codesign --timestamp --sign "$JSI_DEVELOPER_ID" "$out/$image"
+notarize "$out/$image" "$temp/disk-result.json"
+xcrun stapler staple "$out/$image"
+xcrun stapler validate "$out/$image"
+codesign --verify --strict "$out/$image"
+spctl --assess --type open --context context:primary-signature "$out/$image"
+(
+    cd "$out"
+    hash=$(shasum -a 256 < "$image" | cut -d' ' -f1)
+    jq -n --arg version "$version" --argjson build "$build" --arg commit "$commit" \
+        --arg sha256 "$hash" --argjson bytes "$(stat -f %z "$image")" \
+        '{schema:1,repository:"kierantrestain/Justsayit2",version:$version,build:$build,commit:$commit,sha256:$sha256,bytes:$bytes}' > update.json
+    openssl dgst -sha256 -sign "$JSI_UPDATE_KEY" -out update.sig update.json
+    shasum -a 256 "$image" "$sourceArchive" sbom.spdx.json LICENSE update.json update.sig > SHA256SUMS
+    shasum -a 256 -c SHA256SUMS
+    url="https://github.com/kierantrestain/Justsayit2/releases/download/v$version"
+    printf '[Download Just Say It 2 for Apple Silicon](%s/%s)\n\nRequires macOS 26 or later. Open the verified disk image and drag the app to Applications.\n\n[Corresponding source](%s/%s) for commit %s. See the attached licence and software inventory.\n' \
+        "$url" "$image" "$url" "$sourceArchive" "$commit" > release-notes.md
+)
+Scripts/check-update "$out" "$JSI_UPDATE_PUBLIC" 0
+mv "$out" "$release"
+echo "Release files prepared locally in dist/release-$version. No GitHub release created."

@@ -29,6 +29,8 @@ struct MeetingNote: Codable, Identifiable {
     var title: String
     var keepAudio: Bool
     var interrupted = false
+    // Older checkpoints have no recorded language. Pin one on explicit resume.
+    var localeCode: String?
     private(set) var lines = [MeetingLine]()
     private(set) var pending = [MeetingPart]()
     private(set) var processed = Set<String>()

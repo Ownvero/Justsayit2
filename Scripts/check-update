@@ -1,0 +1,58 @@
+#!/bin/bash
+# Usage: Scripts/check-update DOWNLOAD_DIRECTORY TRUSTED_PUBLIC_PEM INSTALLED_BUILD
+# Verify the manifest before reading its fields. Never execute its contents.
+set -euo pipefail
+umask 077
+export LC_ALL=C
+die() { printf '%s\n' "$*" >&2; exit 1; }
+temp=$(mktemp -d)
+trap 'rm -rf "$temp"' EXIT
+
+if [[ ${1:-} == --self-test ]]; then
+    # Disposable local key and dummy bytes, independent of release credentials.
+    openssl ecparam -name prime256v1 -genkey -noout -out "$temp/key"
+    openssl ec -in "$temp/key" -pubout -out "$temp/trusted" 2>/dev/null
+    payload="$temp/Just-Say-It-2-2.0.0-arm64.dmg"
+    printf 'fixture' > "$payload"
+    hash=$(shasum -a 256 < "$payload" | cut -d' ' -f1)
+    printf '{"schema":1,"repository":"kierantrestain/Justsayit2","version":"2.0.0","build":2,"commit":"1111111111111111111111111111111111111111","sha256":"%s","bytes":7}\n' "$hash" > "$temp/update.json"
+    openssl dgst -sha256 -sign "$temp/key" -out "$temp/update.sig" "$temp/update.json"
+    "$0" "$temp" "$temp/trusted" 1 >/dev/null
+    if "$0" "$temp" "$temp/trusted" 2 >/dev/null 2>&1; then die 'Accepted replay'; fi
+    printf 'altered' > "$payload"
+    if "$0" "$temp" "$temp/trusted" 1 >/dev/null 2>&1; then die 'Accepted changed disk image'; fi
+    printf 'fixture' > "$payload"
+    printf ' ' >> "$temp/update.json"
+    if "$0" "$temp" "$temp/trusted" 1 >/dev/null 2>&1; then die 'Accepted changed manifest'; fi
+    jq '.repository = "other/product"' "$temp/update.json" > "$temp/other"
+    mv "$temp/other" "$temp/update.json"
+    openssl dgst -sha256 -sign "$temp/key" -out "$temp/update.sig" "$temp/update.json"
+    if "$0" "$temp" "$temp/trusted" 1 >/dev/null 2>&1; then die 'Accepted wrong signed product'; fi
+    echo 'Update integrity tests passed'
+    exit
+fi
+
+[[ $# == 3 ]] || die 'Usage: check-update DOWNLOAD_DIRECTORY TRUSTED_PUBLIC_PEM INSTALLED_BUILD'
+[[ -d $1 && -f $2 && $3 =~ ^(0|[1-9][0-9]{0,9})$ ]] || die 'Expected a release directory, a pre-trusted public key and a numeric build'
+dir=$(cd "$1" && pwd -P)
+for input in "$dir/update.json" "$dir/update.sig"; do
+    [[ -f $input && ! -L $input && $(stat -f %z "$input") -le 16384 ]] || die 'Invalid update file'
+done
+manifest="$temp/update.json"
+cp "$dir/update.json" "$manifest"
+openssl dgst -sha256 -verify "$2" -signature "$dir/update.sig" "$manifest" >/dev/null || die 'Invalid update signature'
+jq -se --argjson old "$3" '
+    length == 1 and (.[0] |
+    .schema == 1 and .repository == "kierantrestain/Justsayit2"
+    and (.version | test("^[0-9]{1,9}[.][0-9]{1,9}[.][0-9]{1,9}\\z"))
+    and (.commit | test("^[a-f0-9]{40}\\z"))
+    and (.sha256 | test("^[a-f0-9]{64}\\z"))
+    and (.build | type == "number" and . > $old and . <= 2147483647 and . == floor)
+    and (.bytes | type == "number" and . > 0 and . == floor))
+' "$manifest" >/dev/null || die 'Wrong product, invalid metadata or non-increasing build'
+version=$(jq -r .version "$manifest")
+image="$dir/Just-Say-It-2-$version-arm64.dmg"
+[[ -f $image && ! -L $image ]] || die 'Disk image missing or linked'
+[[ $(stat -f %z "$image") == "$(jq -r .bytes "$manifest")" ]] || die 'Size mismatch'
+[[ $(shasum -a 256 < "$image" | cut -d' ' -f1) == "$(jq -r .sha256 "$manifest")" ]] || die 'Hash mismatch'
+echo "Authenticated Just Say It 2 version $version, build $(jq -r .build "$manifest")"

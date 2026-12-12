@@ -66,7 +66,7 @@ struct SpeechPass {
                 let time = result.range
                 if !text.isEmpty, time.isValid, time.duration.seconds > 0 {
                     history.append(.init(text: text, start: time.start.seconds, duration: time.duration.seconds))
-                    tail = String((tail + text).suffix(2_048))
+                    tail += text
                 }
                 preview(tail)
             } else {
@@ -100,10 +100,10 @@ struct SpeechPass {
 }
 
 enum VoiceFile {
-    static func transcribe(_ url: URL, vocabulary: [String] = [],
+    static func transcribe(_ url: URL, vocabulary: [String] = [], settings: VoiceSettings = VoiceSettings(),
                            onPartial: @escaping @Sendable (String) -> Void = { _ in }) async throws -> [VoiceSegment] {
         guard url.isFileURL, let file = try? AVAudioFile(forReading: url) else { throw VoiceFailure.unreadable }
-        let pass = try await SpeechPass(vocabulary: vocabulary)
+        let pass = try await SpeechPass(vocabulary: vocabulary, settings: settings)
         return try await pass.run(onPartial: onPartial) { analyzer in
             try await analyzer.analyzeSequence(from: file)
         }

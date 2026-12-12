@@ -163,7 +163,10 @@ struct MeetingsView: View {
                 Text(note.interrupted ? "Interrupted. The final section may be incomplete." : "Transcription paused.")
                 Spacer()
                 if !note.pending.isEmpty {
-                    Button("Resume transcription") { desk.resume(note.id) }
+                    let code = note.localeCode ?? VoiceSettings().localeCode
+                    Button("Resume in " + (Locale.current.localizedString(forIdentifier: code) ?? code)) {
+                        desk.resume(note.id, legacyLocale: code)
+                    }
                 }
             }
         }

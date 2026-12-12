@@ -25,6 +25,14 @@ struct MeetingLibrary {
         try store.transaction { try $0.run("DELETE FROM library WHERE name=?", [.text(prefix + id.uuidString)]) }
     }
 
+    /// Purge even if one damaged record prevented the catalogue from opening.
+    /// Keep rows until audio removal succeeds so a failed purge can be retried.
+    func eraseAll() throws {
+        do { try FileManager.default.removeItem(at: root) }
+        catch CocoaError.fileNoSuchFile { }
+        try store.transaction { try $0.run("DELETE FROM library WHERE name LIKE ?", [.text(prefix + "%")]) }
+    }
+
     func media(_ part: MeetingPart, in id: UUID) throws -> URL {
         let url = folder(id).appending(path: part.file)
         guard MeetingPart.checkpoint(url) == part,
@@ -60,7 +68,7 @@ struct MeetingLibrary {
         guard url.isFileURL, try url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else {
             throw VoiceFailure.unreadable
         }
-        let asset = AVURLAsset(url: url)
+        let asset = AVURLAsset(url: url, options: [AVURLAssetReferenceRestrictionsKey: AVAssetReferenceRestrictions.forbidAll.rawValue])
         guard let track = try await asset.loadTracks(withMediaType: .audio).first else { throw VoiceFailure.unreadable }
         let reader = try AVAssetReader(asset: asset)
         let output = AVAssetReaderTrackOutput(track: track, outputSettings: [

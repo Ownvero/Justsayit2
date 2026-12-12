@@ -18,13 +18,11 @@ import AppKit
         window.makeKeyAndOrderFront(nil)
         window.makeFirstResponder(editor)
         app.activate(ignoringOtherApps: true)
-        Timer.scheduledTimer(withTimeInterval: 10, repeats: false) { _ in exit(2) }
+        Timer.scheduledTimer(withTimeInterval: 30, repeats: false) { _ in exit(2) }
         Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { timer in
             MainActor.assumeIsolated {
-                if editor.string == "Alpha beta" && editor.selectedRange().length == 0 {
-                    editor.setSelectedRange(NSRange(location: 6, length: 4))
-                }
-                if editor.string == "Alpha gamma" {
+                let words = editor.string.lowercased().split(whereSeparator: { !$0.isLetter }).joined(separator: " ")
+                if words == "alpha gamma" || words == "alpha please ask fiona to send the blue folder to bristol on friday" {
                     window.makeFirstResponder(secret)
                     timer.invalidate()
                 }

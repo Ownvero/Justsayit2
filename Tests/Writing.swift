@@ -90,6 +90,9 @@ import Foundation
         precondition(guarded.format("comma ai", bundle: nil) == "comma.ai")
         precondition(guarded.format("please pay £40.50 today", bundle: nil) == "Please pay £40.50 today")
         precondition(guarded.format("heading out now", bundle: nil) == "Heading out now")
+        precondition(guarded.format("I will scratch that ticket", bundle: nil) == "I will scratch that ticket")
+        precondition(guarded.format("We can scratch that name", bundle: nil) == "We can scratch that name")
+        precondition(guarded.format("Meet Friday, scratch that, Thursday", bundle: nil) == "Meet Thursday")
         print("Writing checks passed")
     }
 }

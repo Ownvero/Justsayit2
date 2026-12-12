@@ -19,16 +19,36 @@ import AppKit
             try stale.insert("unwanted")
             throw DeliveryFailure.uncertain
         } catch DeliveryFailure.changed {}
-        try await Task.sleep(for: .milliseconds(200))
+        let app = Element(ref: AXUIElementCreateApplication(pid))
+        guard let field = app.child(kAXFocusedUIElementAttribute) else { throw DeliveryFailure.changed }
+        var r = CFRange(location: 6, length: 4)
+        let reset = AXValueCreate(.cfRange, &r)!
+        guard AXUIElementSetAttributeValue(field.ref, kAXSelectedTextRangeAttribute as CFString, reset) == .success
+        else { throw DeliveryFailure.selection }
+        let guarded = try Destination.capture(expectedPID: pid)
+        do {
+            try guarded.insert("unwanted")
+            throw DeliveryFailure.uncertain
+        } catch DeliveryFailure.changed {}
         let target = try Destination.capture(expectedPID: pid)
         let before = try target.selected()
         guard before == "beta" else { throw DeliveryFailure.selection }
-        try target.insert("gamma", replacing: before)
+        var result = "gamma"
+        if CommandLine.arguments.count > 2 {
+            let path = URL(fileURLWithPath: CommandLine.arguments[2])
+            let raw = try await VoiceFile.transcribe(path).map(\.text).joined()
+            result = WritingRules().format(raw, bundle: target.bundle)
+            precondition(result.lowercased().contains("bristol"))
+        }
+        try target.insert(result, replacing: before)
         do {
             try target.insert("gamma")
             throw DeliveryFailure.uncertain
         } catch DeliveryFailure.changed {}
-        try await Task.sleep(for: .milliseconds(400))
+        for _ in 0..<50 {
+            if app.child(kAXFocusedUIElementAttribute)?.read(kAXSubroleAttribute) as? String == kAXSecureTextFieldSubrole { break }
+            try await Task.sleep(for: .milliseconds(40))
+        }
         // The fixture only enters its secure field after the exact replacement.
         do {
             _ = try Destination.capture(expectedPID: pid)

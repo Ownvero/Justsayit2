@@ -61,7 +61,7 @@ struct WritingRules: Codable {
         if style != .casual {
             text = text.rewrite(#"(?i)(^|[\s])(?:um+|uh+|erm+)[, ]+"#, "$1")
                 .rewrite(#"(?i)\b(I|we|you|he|she|they|it|the)(?: +\1)+\b"#, "$1")
-                .rewrite(#"(?i)(?<![\p{L}\p{N}'’_])(?!(?:not|no|never|nothing|without|cannot|neither|nor)\b)\p{L}+[, ]+scratch that[, ]+(?=[\p{L}\p{N}])"#, "")
+                .rewrite(#"(?im)(?<![\p{L}\p{N}'’_])(?!(?:not|no|never|nothing|without|cannot|neither|nor|will|shall|can|may|must|should|could|would)\b)(?:^\p{L}+[, ]+|\p{L}+, +)scratch that[, ]+(?=[\p{L}\p{N}])"#, "")
         }
         let marks = ["comma": ",", "full stop": ".", "question mark": "?", "exclamation mark": "!",
                      "new line": "\n", "new paragraph": "\n\n", "bullet point": "\n• "]
