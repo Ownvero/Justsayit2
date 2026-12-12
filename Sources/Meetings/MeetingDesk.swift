@@ -2,7 +2,7 @@ import AppKit
 import AVFoundation
 import Combine
 
-@MainActor final class MeetingDesk: NSObject, ObservableObject, AVAudioPlayerDelegate {
+@MainActor final class MeetingDesk: NSObject, ObservableObject {
     static let shared = MeetingDesk(store: .shared)
     @Published private(set) var notes = [MeetingNote]()
     @Published private(set) var isRecording = false
@@ -10,13 +10,22 @@ import Combine
     @Published private(set) var progress = ""
     @Published private(set) var preview = ""
     @Published private(set) var playing: UUID?
-    @Published var selected: UUID?
+    struct Focus: Identifiable {
+        let id = UUID()
+        let lineID: UUID?
+        let itemID: UUID?
+        let query: String
+    }
+    @Published private(set) var focus: Focus?
+    @Published var selected: UUID? {
+        didSet { if selected != oldValue { focus = nil } }
+    }
     @Published var error: String?
     @Published private var job: Task<Void, Never>?
     private let library: MeetingLibrary
     private var capture: MeetingCapture?
     private var startTask: Task<Void, Never>?
-    private var player: AVAudioPlayer?
+    private var playback: (id: UUID, engine: AVAudioEngine, file: AVAudioFile)?
     private var processingToken: UUID?
     private var sleepObserver: NSObjectProtocol?
     private var paused = false
@@ -53,10 +62,21 @@ import Combine
         else { notes.insert(note, at: 0) }
     }
 
-    func edit(_ line: MeetingLine) {
-        guard var note = current else { return }
-        note.edit(line)
-        do { try persist(note) } catch { report(error) }
+    @discardableResult func open(_ id: UUID, matching query: String = "") -> Bool {
+        guard !busy, let note = notes.first(where: { $0.id == id }) else { return false }
+        stopPlaying()
+        selected = id
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let line = term.isEmpty ? nil : note.lines.first { $0.matches(term) }
+        let item = term.isEmpty || line != nil ? nil : note.items.first { $0.matches(term) }
+        focus = Focus(lineID: line?.id, itemID: item?.id, query: line == nil ? "" : term)
+        return true
+    }
+
+    func update(_ id: UUID, _ change: (inout MeetingNote) throws -> Void) throws {
+        guard !busy, var note = current, note.id == id else { throw MeetingFailure.busy }
+        try change(&note)
+        try persist(note)
     }
 
     func remove(_ id: UUID) throws {
@@ -251,32 +271,35 @@ import Combine
     }
 
     func play(_ line: MeetingLine) {
-        guard !isRecording, let selected else { return }
+        guard !isRecording, let note = current else { return }
         let wasPlaying = playing == line.id
         stopPlaying()
         guard !wasPlaying else { return }
         do {
-            let url = try library.media(line.part, in: selected)
-            let audio = try AVAudioPlayer(contentsOf: url)
-            audio.delegate = self
-            audio.currentTime = max(0, line.start - line.part.offset)
-            guard audio.play() else { throw MeetingFailure.invalid }
-            player = audio
+            let clip = try library.excerpt(line, in: note)
+            let engine = AVAudioEngine()
+            let player = AVAudioPlayerNode()
+            engine.attach(player)
+            engine.connect(player, to: engine.mainMixerNode, format: clip.file.processingFormat)
+            try engine.start()
+            let token = UUID()
+            playback = (token, engine, clip.file)
             playing = line.id
-            Task {
-                try? await Task.sleep(for: .seconds(max(0.1, line.duration)))
-                if player === audio { stopPlaying() }
+            // Schedule only the selected frames, independent of UI responsiveness.
+            player.scheduleSegment(clip.file, startingFrame: clip.start, frameCount: clip.count, at: nil,
+                                   completionCallbackType: .dataPlayedBack) { [weak self] _ in
+                Task { @MainActor in
+                    guard let self, self.playback?.id == token else { return }
+                    self.stopPlaying()
+                }
             }
+            player.play()
         } catch { report(error) }
     }
 
     func stopPlaying() {
-        player?.stop()
-        player = nil
+        playback?.engine.stop()
+        playback = nil
         playing = nil
-    }
-
-    nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
-        Task { @MainActor in if self.player === player { stopPlaying() } }
     }
 }

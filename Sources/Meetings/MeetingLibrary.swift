@@ -40,6 +40,19 @@ struct MeetingLibrary {
         return url
     }
 
+    func excerpt(_ line: MeetingLine, in note: MeetingNote) throws
+        -> (file: AVAudioFile, start: AVAudioFramePosition, count: AVAudioFrameCount) {
+        guard note.keepAudio, note.lines.contains(line), line.duration > 0 else { throw MeetingFailure.invalid }
+        let file = try AVAudioFile(forReading: media(line.part, in: note.id))
+        let rate = file.processingFormat.sampleRate
+        let offset = line.start - line.part.offset
+        guard let start = AVAudioFramePosition(exactly: (offset * rate).rounded()), start >= 0,
+              let end = AVAudioFramePosition(exactly: ((offset + line.duration) * rate).rounded()),
+              let count = AVAudioFrameCount(exactly: min(file.length, end) - start), count > 0
+        else { throw MeetingFailure.invalid }
+        return (file, start, count)
+    }
+
     func open() throws -> [MeetingNote] {
         var notes = try store.transaction { db in
             try db.rows("SELECT value FROM library WHERE name LIKE ?", [.text(prefix + "%")]) {

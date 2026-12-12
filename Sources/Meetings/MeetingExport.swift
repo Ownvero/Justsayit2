@@ -6,6 +6,31 @@ enum MeetingFormat: String, CaseIterable {
 }
 
 extension MeetingNote {
+    // Only user-reviewed notes leave this view. Keep quotes in the separate transcript.
+    var notesText: String {
+        guard !items.isEmpty else { return "" }
+        func flat(_ value: String) -> String { value.components(separatedBy: .newlines).joined(separator: " ") }
+        var result = [flat(title)]
+        if interrupted || !pending.isEmpty { result.append("Incomplete recording or transcription") }
+        let sources = Dictionary(lines.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        for kind in [MeetingItem.Kind.decision, .action] {
+            let group = items.filter { $0.kind == kind }
+            guard !group.isEmpty else { continue }
+            result += ["", kind == .action ? "Actions" : "Decisions"]
+            for item in group {
+                let prefix = kind == .decision ? "• " : (item.done ? "[x] " : "[ ] ")
+                var parts = [prefix + flat(item.text)]
+                if !item.owner.isEmpty { parts.append("Owner " + flat(item.owner)) }
+                if !item.due.isEmpty { parts.append("Due " + flat(item.due)) }
+                if let line = sources[item.sourceID] {
+                    parts.append("\(flat(line.speaker)) [\(Self.stamp(line.start))]")
+                } else { parts.append("Source unavailable") }
+                result.append(parts.joined(separator: " · "))
+            }
+        }
+        return result.joined(separator: "\n")
+    }
+
     static func stamp(_ seconds: Double, decimal: String = "") -> String {
         let ms = Int((min(1e10, max(seconds, 0)) * 1_000).rounded())
         let time = String(format: "%02d:%02d:%02d", ms / 3_600_000, ms / 60_000 % 60, ms / 1_000 % 60)
