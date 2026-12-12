@@ -4,7 +4,7 @@
 
 Choose a default in Modes and try a typed phrase. App overrides match the captured bundle identifier. The built-in list includes Mail, Outlook, Slack, Teams, Word, Notion, ChatGPT, Claude, Xcode and VS Code. The app picker also accepts installed web apps with their own bundle identifier. Browser tabs, including Gmail, share the browser’s mode. The writing engine reads no surrounding text, page URL, title or screen content.
 
-- Intelligent trims selected hesitations and repeated pronouns or articles. It recognises English punctuation, “new line”, “new paragraph”, “bullet point” and “start heading”. A single-word restart such as “Friday scratch that Thursday” can correct a false start. The grammar is deliberately limited. Literal discussions of formatting or “scratch that” can still be misread.
+- Intelligent trims selected hesitations and repeated pronouns or articles. It recognises English punctuation, “new line”, “new paragraph”, “bullet point” and “start heading”. Start a line with “numbered list” and separate entries with “next item”. A new line ends the list. The formatter handles a narrow range of same-category restarts such as “Friday scratch that Thursday”, “Friday, sorry, Thursday”, “Sam, I mean Alex” or “£15, sorry, £50”. It leaves a change of currency or an isolated apology for review. These English rules depend on the recogniser’s punctuation and casing. They can misinterpret quoted instructions, names and deliberate repetition. Use Verbatim for literal discussions of these phrases.
 - Messaging leaves casing and final stops as spoken. Casual keeps hesitations. Professional adds sentence casing and a final stop. Email also separates a greeting or sign-off. Developer interprets spoken path punctuation and the prefixes “camel case” and “snake case”.
 - Verbatim returns the recogniser output unchanged. “Preserve exact wording in every app” overrides application rules. The speech engine may still normalise what it hears. Non-English locales bypass English formatting. Exact dictionary rules and explicit templates can still apply.
 - A template wraps the final passage once at the literal marker `{{text}}`. It cannot run code. In English dictation, “insert snippet signature” expands a saved snippet named “signature” only as a whole utterance. Expansion text bypasses further commands and transformations.
@@ -14,9 +14,15 @@ Choose a default in Modes and try a typed phrase. App overrides match the captur
 
 The SQLite library key `writing.v2` holds one versioned JSON document. Its `mode` field is a lowercase WritingMode raw value. Routes, templates, literal preference, entries, suggestions threshold and snippets share the transaction. Failed writes leave the active configuration unchanged. Unreadable or incompatible documents lock writes and fall back to literal mode.
 
-Add a spelling and pronunciation in Dictionary, approve a proposed alias after a search, or save a correction from Review dictation. The longest whole phrase wins. Exact matches are protected from case changes and further expansion. Dismissed spelling suggestions are excluded per entry and can be restored in Edit. Soundex and a normalised edit distance generate suggestions for ASCII words of 4–64 characters. The threshold controls spelling similarity, not an acoustic confidence score. Remove an approved alias to reverse learning. There is no background keystroke observer. Recognition hints are deduplicated, ordered by imported weight and capped at 100 short terms.
+Add a spelling and pronunciation in Dictionary, approve a proposed alias after a search, or save a correction from Review dictation. The longest whole phrase wins. Before expanding aliases, the formatter shields common web and email addresses, file paths, dotted identifiers, mixed-case technical terms, handles and backtick spans. This is a lexical check, so quoted prose and unusual address syntax still require review. Exact matches are protected from case changes and further expansion. Dismissed spelling suggestions are excluded per entry and can be restored in Edit. Soundex and a normalised edit distance generate suggestions for ASCII words of 4–64 characters. The threshold controls spelling similarity, not an acoustic confidence score. Remove an approved alias to reverse learning. There is no background keystroke observer. Recognition hints are deduplicated, ordered by imported weight and capped at 100 short terms.
 
 For migration, export the old app’s dictionary to JSON. Choose **Dictionary → Tools → Import CSV or JSON** and review the entries before adding them. Legacy formats include `replacements`, `customWords`, `terms`, `items` and `entries`, with string or array triggers and optional case sensitivity or weight. Each alias becomes a row. Existing phrases win when importing conflicts. No old installation or user data is changed. Use JSON for full fidelity. UTF-8 CSV accepts a two-column `heard,preferred` or `from,to` header and the app’s six-column export with collections, case sensitivity, weight and exclusions. CSV exports quote fields and escape spreadsheet formula prefixes. Files are plaintext. Share only intended terms. Engineering and film vocabulary packs use the same preview and merge path. Sharing is by explicit file exchange only.
+
+### Suggestions from edits
+
+An edit can propose a spelling correction. The comparison examines at most 16 KiB per draft. It accepts a single changed span with identical surrounding text, such as “Smyth” to “Smith” or “type script” to “TypeScript”. Each side is limited to three words and 48 characters. One side must be a single word. Multiword changes must agree after joining, folding case and removing diacritics. For single words the first folded letter must match and normalised edit similarity must reach 70%. The filter excludes digits, embedded punctuation, repeated source phrases, existing rules, and a limited English list of negations, dates, numbers and commitment words.
+
+Check both spellings before choosing **Add to dictionary**. The rule applies across apps unless overridden by verbatim settings. The comparison alone saves nothing. Undo the addition immediately or remove the rule from the Approved corrections collection later. The filter cannot distinguish all changes of meaning or identify secrets. No live typing outside the review field is observed.
 
 ## Optional provider boundary
 
@@ -43,3 +49,42 @@ Both suites passed locally. Test-first cycles covered formatting, command routin
 A separate disposable loopback HTTP fixture verified changed consent made no request, a remotely tagged model received no passage, a 307 redirect was rejected, and a complete synthetic local response reached the caller. This was transport testing only. No live hosted provider, actual Ollama inference, Keychain prompt behaviour, full dictionary load performance or browser-specific delivery was verified by these checks.
 
 For Astryx’s settings-sidebar pattern the mode picker and app rows stay in one pane. Dictionary and Snippets reuse the same search, collection and edit controls. An Unslop review of native NSHostingView captures found the empty-state toolbar was vertically centred and the message drifted left. A second render at 690 × 550 confirmed top-aligned search and centred empty states in light and dark appearances.
+
+### Formatting challenge, 12 December 2026
+
+The previous rebuild revision was compiled in isolation from Git alongside the current formatter on the same Apple M2. Each case uses an authored, synthetic transcript, a specified writing mode, a locale flag and a fixed sample dictionary. A pass requires the entire string to match, including case, spacing, punctuation and line breaks.
+
+| Group | 8ee231e | Revised |
+|---|---:|---:|
+| Names, links, paths, identifiers and literal spans | 5/14 | 14/14 |
+| Meaning, negation, dates and repetition | 12/22 | 22/22 |
+| Explicit self-corrections | 5/10 | 10/10 |
+| Punctuation, headings, lists and email | 8/16 | 16/16 |
+| Other languages and writing modes | 11/13 | 13/13 |
+| **Total** | **41/75** | **75/75** |
+
+These are regression cases developed alongside the rules. The initial pass exposed corruption of links and identifiers. The next cases caught lost negation context, number fragments and doubled punctuation. The suggestion tests first failed because the comparison was missing, then exposed a proposed rule for a protected identifier. The tests exercise spelling proposals, explicit approval, reversal, repeated phrases, changed quantities, multiple edits and address exclusions. These examples measure deterministic text conversion only. They cannot establish recognition accuracy or performance on unseen dictation.
+
+The separate timing pass used a fixed 26-word input with 0, 100 or 5,000 synthetic aliases sharing a prefix. It excluded alias creation, skipped one warm-up, and timed 31 consecutive format calls per configuration. Median and nearest-rank p95 wall time in milliseconds follow.
+
+| Entries | 8ee231e median / p95 | Revised median / p95 |
+|---|---:|---:|
+| 0 | 0.084 / 0.111 | 0.341 / 0.376 |
+| 100 | 0.321 / 0.412 | 0.383 / 0.413 |
+| 5,000 | 12.528 / 15.900 | 1.662 / 2.392 |
+
+The added checks cost time on small dictionaries. Grouping aliases by key and distinct length reduced the cost of the shared-prefix workload. This is one warm, synthetic run. Hardware load, alias distribution and longer text can change the timings.
+
+Run from the repository root. The report flag allows the reference run to finish despite expected mismatches. Omitting it makes any mismatch fail the command.
+
+```sh
+set -eu
+mkdir -p .build/writing-baseline
+git show 8ee231e135b82caccb4395b8c27436db69e1f964:Sources/Writing/Rules.swift > .build/writing-baseline/Rules.swift
+for source in .build/writing-baseline/Rules.swift Sources/Writing/Rules.swift; do
+  Scripts/swiftc -O -whole-module-optimization -parse-as-library "$source" \
+    Tests/WritingChallenge.swift -o .build/writing-baseline/challenge
+  .build/writing-baseline/challenge --timing --report
+done
+.build/writing-baseline/challenge
+```

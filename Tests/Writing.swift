@@ -93,6 +93,30 @@ import Foundation
         precondition(guarded.format("I will scratch that ticket", bundle: nil) == "I will scratch that ticket")
         precondition(guarded.format("We can scratch that name", bundle: nil) == "We can scratch that name")
         precondition(guarded.format("Meet Friday, scratch that, Thursday", bundle: nil) == "Meet Thursday")
+        let edits = WritingDesk(store: LocalStore(directory: directory.appending(path: "edits")))
+        let first = "Speak with Smyth after lunch."
+        let last = "Speak with Smith after lunch."
+        guard let suggestion = edits.suggestion(before: first, after: last) else { fatalError("Missing suggested spelling") }
+        precondition(suggestion.heard == "Smyth" && suggestion.preferred == "Smith")
+        precondition(edits.rules.entries.isEmpty)
+        try edits.save(suggestion, snippet: false)
+        precondition(edits.suggestion(before: first, after: last) == nil)
+        precondition(edits.format(first, bundle: nil) == last)
+        try edits.remove(suggestion.id, snippet: false)
+        precondition(edits.format(first, bundle: nil) == first)
+        precondition(edits.suggestion(before: "Use type script.", after: "Use TypeScript.")?.preferred == "TypeScript")
+        precondition(edits.suggestion(before: "Bonjour Elise !", after: "Bonjour Élise !")?.preferred == "Élise")
+        for (before, after) in [
+            ("We will sign", "We will not sign"), ("I can go", "I cannot go"),
+            ("Meet on Monday", "Meet on Sunday"), ("Pay £45", "Pay £46"),
+            ("Pay sixty today", "Pay sixteen today"), ("At nineteen", "At ninety"),
+            ("Try myPhone", "Try myPhones"),
+            ("No more", "More"), ("It is 12 May", "It is 12 March"),
+            ("Meet Smyth and Jane", "Meet Smith and Jayne"), ("Repeat repeat", "Repeat"),
+            ("Email john@company.net", "Email jon@company.net"), ("Try src/Comms.swift", "Try src/Commas.swift"),
+            ("Smyth, Smyth", "Smith, Smyth"), ("I love it", "I hate it"),
+            ("Good!", "Good."), ("Hello", "Hello"), ("Go", "No"), ("", "Another draft")
+        ] { precondition(edits.suggestion(before: before, after: after) == nil) }
         print("Writing checks passed")
     }
 }

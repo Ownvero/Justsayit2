@@ -86,6 +86,58 @@ import Foundation
         return added
     }
 
+    /// Propose a single spelling edit. This never persists text or learns from a keystroke.
+    func suggestion(before: String, after: String) -> WritingEntry? {
+        guard !locked, before.utf8.count <= 16_384, after.utf8.count <= 16_384,
+              before != after else { return nil }
+        let source = before.split(whereSeparator: \.isWhitespace)
+        let edited = after.split(whereSeparator: \.isWhitespace)
+        let limit = min(source.count, edited.count)
+        var prefix = 0, suffix = 0
+        while prefix < limit && source[prefix] == edited[prefix] { prefix += 1 }
+        while suffix < limit - prefix && source[source.count - suffix - 1] == edited[edited.count - suffix - 1] { suffix += 1 }
+        guard prefix + suffix < limit, max(source.count, edited.count) - prefix - suffix <= 3 else { return nil }
+
+        // The material around the changed words, including punctuation, must agree exactly.
+        func phrase(_ text: String, _ words: [Substring]) -> Substring {
+            let start = words[prefix].startIndex
+            let end = words[words.count - suffix - 1].endIndex
+            return text[start..<end].drop(while: { "“(\"".contains($0) })
+                .dropLast(text[start..<end].reversed().prefix(while: { ".,?!;:)”\"".contains($0) }).count)
+        }
+        let left = phrase(before, source), right = phrase(after, edited)
+        guard before[..<left.startIndex] == after[..<right.startIndex],
+              before[left.endIndex...] == after[right.endIndex...],
+              left != right, left.count <= 48, right.count <= 48,
+              left.allSatisfy({ $0.isLetter || $0 == " " }),
+              right.allSatisfy({ $0.isLetter || $0 == " " }) else { return nil }
+
+        let old = left.lowercased().split(separator: " "), new = right.lowercased().split(separator: " ")
+        // Two independent substitutions, a shared pivot or a duplicate source are ambiguous.
+        guard min(old.count, new.count) == 1,
+              before.lowercased().components(separatedBy: left.lowercased()).count == 2 else { return nil }
+        let sensitiveWords: Set<Substring> = [
+            "no", "nor", "not", "never", "nothing", "neither", "without", "cannot", "none",
+            "will", "would", "shall", "should", "must", "can", "could", "may", "might", "agree", "agreed",
+            "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
+            "january", "february", "march", "april", "june", "july", "august", "september", "october",
+            "november", "december", "yesterday", "today", "tomorrow", "one", "two", "three", "four",
+            "five", "six", "seven", "eight", "nine", "ten", "zero", "hundred", "thousand", "million",
+            "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen",
+            "nineteen", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"
+        ]
+        guard sensitiveWords.isDisjoint(with: old + new) else { return nil }
+        func normalise(_ words: [Substring]) -> String {
+            words.joined().folding(options: .diacriticInsensitive, locale: Locale(identifier: "en_US_POSIX"))
+        }
+        let a = normalise(old), b = normalise(new)
+        guard min(a.count, b.count) >= 4, a.first == b.first,
+              left.range(of: #"\p{Ll}\p{Lu}"#, options: .regularExpression) == nil,
+              Self.similarity(a, b) >= 0.7, (max(old.count, new.count) == 1 || a == b),
+              !rules.entries.contains(where: { $0.key == left.lowercased() }) else { return nil }
+        return WritingEntry(heard: String(left), preferred: String(right), collection: "Approved corrections")
+    }
+
     func suggestions(for input: String) -> [WritingEntry] {
         let term = input.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard let sound = Self.sound(term), term.count <= 64 else { return [] }

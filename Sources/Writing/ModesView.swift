@@ -72,7 +72,7 @@ struct ModesView: View {
                     Text(desk.format(sample, bundle: nil)).textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                Text("English dictation supports “new paragraph”, “bullet point” and “question mark”. Other languages keep their original phrasing.")
+                Text("For an English list, try “numbered list check dates next item call Sam”. Say “new paragraph” to start a new section. Other languages keep their original phrasing.")
                     .foregroundStyle(.secondary)
             }
         }
