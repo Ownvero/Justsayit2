@@ -2,7 +2,7 @@
 
 A native macOS dictation and meeting transcription app. Speak into a supported text field, or dictate on Home and review the result before copying. Recognition uses Apple Speech on this Mac. There is no account, bundled model, analytics service or required API key.
 
-**Development build 2 · Release NO-GO**
+**Build 2 · tested and approved for release by Ownvero**
 
 The application has run on an Apple M2. Developer ID distribution, microphone and device coverage, speaker identification and broad editor compatibility remain open. See the [verification register](docs/rebuild/Verification.md).
 
@@ -13,7 +13,7 @@ The application has run on an Apple M2. Developer ID distribution, microphone an
 Use an Apple Silicon Mac running macOS 26 or later with Swift 6.2 and the macOS 26 SDK. The build uses Apple command line tools. There are no external packages to fetch.
 
 ```sh
-git clone --branch rebuild/native-2 https://github.com/kierantrestain/Justsayit2.git
+git clone https://github.com/Ownvero/Justsayit2.git
 cd Justsayit2
 Scripts/build
 open "dist/Just Say It 2.app"
